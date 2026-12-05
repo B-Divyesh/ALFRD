@@ -1,4 +1,4 @@
-# How Proven uses Devin
+# How Alfie uses Devin
 
 ## At runtime: Devin is the main agent
 

@@ -91,7 +91,7 @@ def advice_doc_spec(a: dict[str, Any]) -> dict[str, Any]:
     proofs = (a.get("proofs") or {}).get("certificates", [])
     return {
         "title": "How much to put aside for tax - Helen Carter",
-        "subtitle": "Keane & Keith · prepared by Proven · checked by Fiona before you rely on it",
+        "subtitle": "Keane & Keith · prepared by Alfie · checked by Fiona before you rely on it",
         "sections": [
             {"heading": "The answer", "paragraphs": a["answer"].split("\n")},
             {"heading": "When the money is due", "table": {"columns": ["Due", "What", "Amount"], "money_cols": [2], "rows": [
@@ -283,7 +283,7 @@ async def _open_ended(user: dict[str, Any], msg: InboundMessage) -> str:
         conn.execute("INSERT INTO tasks (id, created, user_id, kind, status, request, updated) VALUES (?,?,?,?,?,?,?)",
                      (task_id, store.now(), user["id"], "devin", "running", msg.text, store.now()))
     prompt = devin_prompt.build_prompt(user, msg.text, user.get("client") or "carter", task_id)
-    started = await devin.start_task(task_id, user, prompt, title=f"Proven: {msg.text[:60]}")
+    started = await devin.start_task(task_id, user, prompt, title=f"Alfie: {msg.text[:60]}")
     if started.get("dry_run"):
         with store.db() as conn:
             conn.execute("UPDATE tasks SET status='done', result=?, updated=? WHERE id=?", ("devin not configured", store.now(), task_id))

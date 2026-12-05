@@ -1,6 +1,6 @@
 """Create (or update) the ElevenLabs voice agent and load it with the latest open critical case,
 so you can talk to it in the browser with no phone number: the agent reads the verified facts,
-asks the one question, and records the decision through Proven's tools (get_case / record_decision).
+asks the one question, and records the decision through Alfie's tools (get_case / record_decision).
 
     .venv/bin/python scripts/elevenlabs_browser_demo.py [--open]
 

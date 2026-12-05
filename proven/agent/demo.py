@@ -26,7 +26,7 @@ TRIGGERS = {"hi", "hello", "hey", "demo", "menu", "start", "help", "options", "h
 MENU_TTL_S = 30 * 60
 
 MENU = (
-    "Hi {first}! I'm your Keane & Keith assistant. I've read your statements, bank and invoices. "
+    "Hi {first}! I'm Alfie, your Keane & Keith assistant. I've read your statements, bank and invoices. "
     "Pick something to try (reply with the number):\n\n"
     "1 Where did October's money go? (short video + Excel)\n"
     "2 How much should I put aside for tax?\n"

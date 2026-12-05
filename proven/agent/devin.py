@@ -274,7 +274,7 @@ async def start_task(task_id: str, user: dict, prompt: str, title: str = "") -> 
     client = DevinClient()
     try:
         created = await client.create_session(
-            prompt, title=title or f"Proven task {task_id}", tags=["proven", f"task:{task_id}", f"user:{user.get('id', '')}"]
+            prompt, title=title or f"Alfie task {task_id}", tags=["proven", f"task:{task_id}", f"user:{user.get('id', '')}"]
         )
     except Exception as e:
         log.warning("devin create_session failed: %s", e)

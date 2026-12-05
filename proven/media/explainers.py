@@ -206,7 +206,7 @@ def _chancellor(proofs) -> dict[str, Any]:
 
 
 BUILDERS = {"october_payout": _october, "chancellor_2027": _chancellor}
-RENDER_VERSION = 2  # bump when the look changes; TTS audio stays cached by text
+RENDER_VERSION = 3  # bump when the look changes; TTS audio stays cached by text
 
 
 # ----------------------------------------------------------------------------- build

@@ -1,13 +1,15 @@
-# Proven
+# Alfie
 
-**An agent in the middle whose numbers come with proofs.**
+**Your finance team, in a message - an agent in the middle whose numbers come with proofs.**
+
+(The code package is still called `proven`.)
 
 Team: _[team name]_ · Track: **Agents in the Middle (Alfrd × Cognition)** · Side challenges: **Money Talks (ElevenLabs)**
 Client: **Helen Carter** (`carter`), a landlord with three flats, Making Tax Digital from April 2026
 Routes: **Advise** (lead, Level 3) · **Close** (Level 2) · **Chase** (Level 2)
 
 Helen asks on WhatsApp, iMessage or Telegram: *"How much should I put aside for tax this year?"*
-Proven reads her raw files, works out the answer, and shows where every figure came from. Every
+Alfie reads her raw files, works out the answer, and shows where every figure came from. Every
 calculation is proved by the Lean 4 kernel before anyone sees it. It spots what Helen didn't ask about,
 and when something could cost a lot it **phones** Fiona, her accountant, through Twilio and ElevenLabs.
 Smaller things arrive as a message with a link. Housekeeping it just does.
@@ -20,13 +22,13 @@ Hackathon handbook, data pack notes and research: [docs/hackathon](docs/hackatho
 | Start from | Expected result | Exact source |
 | --- | --- | --- |
 | `firm/last-year/carter-2025-26-sa-summary.pdf` + Helen's question (`this-week/carter/whatsapp/.../_chat.txt`, 04/12 08:05) | **£6,979.11 by 31 Jan 2027 = £3,489.56 a month for Dec and Jan**, then £6,126.37 by 31 Jul 2027 | Balancing £852.74 + 1st payment on account £6,126.37 (page 1). The payment on account is (£16,938.74 − £4,686.00 PAYE) ÷ 2, and Lean re-derives it from the rules |
-| `clients/carter/agent-statements/Hollybush_Statement_2026-10.pdf` | **£2,480.77 "Tenant funds released" is a deposit, not rent**. It equals exactly 5 weeks' rent on £2,150 (Lean). It had to be protected by **31 Oct 2026** (Lean), and Marcus could claim up to **£7,442.31**, so Proven **calls Fiona** | page 1, line 17; `this-week/carter/transcripts/00000001-AUDIO-…txt`; bank 28/10 £2,500 to savings |
+| `clients/carter/agent-statements/Hollybush_Statement_2026-10.pdf` | **£2,480.77 "Tenant funds released" is a deposit, not rent**. It equals exactly 5 weeks' rent on £2,150 (Lean). It had to be protected by **31 Oct 2026** (Lean), and Marcus could claim up to **£7,442.31**, so Alfie **calls Fiona** | page 1, line 17; `this-week/carter/transcripts/00000001-AUDIO-…txt`; bank 28/10 £2,500 to savings |
 | `clients/carter/repairs/PLA-2611_PlumbLineArchitects_2026-11-09.pdf` | **£1,800 architect's fee is capital** (a new loft conversion), not a repair. Booked as a repair it would understate tax by **£720.00** (two Lean-checked tax computations) | "planning application drawings for rear dormer loft conversion" |
 | `this-week/carter/Hollybush_Statement_2026-11.pdf` (arrived late) | Without a code change, the £5,260.80 bank credit on 26 Nov splits into rent, fees and repairs, and the figures reconcile (Lean) | bank `2026-11.pdf` line "BGC HOLLYBUSH LETTINGS STMT 2610-2511" |
 | Oct statement, Flat 1 management fee | Hollybush charged £331.20, but 12% + VAT of £2,050 is £295.20 (Lean). The £36.00 was refunded in November, so it is logged quietly (LOW) | Oct p1 l12, Nov p1 l12 |
 
 The first incomplete case handed to a person: **the deposit**. The signed tenancy summary is a scanned image
-with no text layer, so Proven says it can't read it and asks Fiona instead of guessing.
+with no text layer, so Alfie says it can't read it and asks Fiona instead of guessing.
 
 ## How it tells people (deterministic policy, `proven/core/dispatch.py`)
 
@@ -142,7 +144,7 @@ repeat costs no ElevenLabs characters.
 `scripts/elevenlabs_browser_demo.py --open` loads the ElevenLabs agent with the latest open critical case and
 opens `elevenlabs.io/app/talk-to?agent_id=…`:
 - The agent reads the verified facts and the amount back, and asks the one question.
-- It records the decision through Proven's `get_case` and `record_decision` tools.
+- It records the decision through Alfie's `get_case` and `record_decision` tools.
 - Saying yes sends Helen the "protect the deposit today" message.
 
 With a Twilio number, the same agent places real outbound calls (`proven/channels/voice.py`).

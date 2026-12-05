@@ -1,4 +1,4 @@
-"""Give Proven a phone number people can call (and that can call them), in one step.
+"""Give Alfie a phone number people can call (and that can call them), in one step.
 
     .venv/bin/python scripts/setup_phone.py            # show what would happen (no purchase)
     .venv/bin/python scripts/setup_phone.py --buy      # buy a Twilio number (needs an upgraded account),
@@ -6,7 +6,7 @@
 
 Uses an existing Twilio number if the account already has one. Writes TWILIO_VOICE_FROM and
 ELEVENLABS_PHONE_NUMBER_ID to .env. Inbound calls are then answered by the ElevenLabs agent
-(ELEVENLABS_AGENT_ID), and Proven's critical alerts place outbound calls from the same number.
+(ELEVENLABS_AGENT_ID), and Alfie's critical alerts place outbound calls from the same number.
 """
 from __future__ import annotations
 
@@ -58,21 +58,21 @@ def main() -> None:
         if not a.buy:
             print(f"would buy {candidate} (run with --buy; needs an upgraded Twilio account)")
             return
-        r = c.post(f"{A}/IncomingPhoneNumbers.json", data={"PhoneNumber": candidate, "FriendlyName": "Proven"})
+        r = c.post(f"{A}/IncomingPhoneNumbers.json", data={"PhoneNumber": candidate, "FriendlyName": "Alfie"})
         if r.status_code >= 300:
             sys.exit(f"Twilio would not sell a number: {r.status_code} {r.json().get('message')}")
         number = r.json()["phone_number"]
         print(f"bought {number}")
     r = httpx.post("https://api.elevenlabs.io/v1/convai/phone-numbers", timeout=30,
                    headers={"xi-api-key": env["ELEVENLABS_API_KEY"]},
-                   json={"provider": "twilio", "label": "Proven", "phone_number": number, "sid": sid, "token": tok, "agent_id": agent})
+                   json={"provider": "twilio", "label": "Alfie", "phone_number": number, "sid": sid, "token": tok, "agent_id": agent})
     if r.status_code >= 300:
         sys.exit(f"ElevenLabs import failed: {r.status_code} {r.text[:300]}")
     pid = r.json().get("phone_number_id", "")
     save_env("TWILIO_VOICE_FROM", number)
     save_env("ELEVENLABS_PHONE_NUMBER_ID", pid)
     print(f"ElevenLabs phone number id {pid}; agent {agent} now answers {number}")
-    print(f"\nCall Proven: {number}   (restart the server so outbound alert calls use it)")
+    print(f"\nCall Alfie: {number}   (restart the server so outbound alert calls use it)")
 
 
 if __name__ == "__main__":

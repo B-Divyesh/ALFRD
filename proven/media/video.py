@@ -93,7 +93,7 @@ class Canvas:
     def new(self) -> tuple[Image.Image, ImageDraw.ImageDraw]:
         img = Image.new("RGB", (self.w, self.h), BG)
         d = ImageDraw.Draw(img)
-        d.text((self.px(40), self.px(36)), "Keane & Keith  ·  Proven", font=font(self.px(22), "bold"), fill=MUTED)
+        d.text((self.px(40), self.px(36)), "Keane & Keith  ·  Alfie", font=font(self.px(22), "bold"), fill=MUTED)
         d.line([(self.px(40), self.px(74)), (self.w - self.px(40), self.px(74))], fill=GREY, width=max(1, self.px(2)))
         return img, d
 

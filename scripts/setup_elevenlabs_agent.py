@@ -118,7 +118,7 @@ def agent_body(tool_ids: list[str], post_call_webhook_id: str = "") -> dict:
     if post_call_webhook_id:
         platform["workspace_overrides"] = {"webhooks": {"post_call_webhook_id": post_call_webhook_id, "events": ["transcript"]}}
     return {
-        "name": "Keane & Keith - Proven caller",
+        "name": "Keane & Keith - Alfie",
         "tags": ["proven", "hackathon"],
         "conversation_config": {
             "agent": {
@@ -151,7 +151,7 @@ def main() -> None:
         webhook_id = os.environ.get("ELEVENLABS_POST_CALL_WEBHOOK_ID", "").strip()
         if args.create_webhook:
             r = client.post(f"{API}/workspace/webhooks", headers=headers(), json={"settings": {
-                "auth_type": "hmac", "name": "Proven post-call",
+                "auth_type": "hmac", "name": "Alfie post-call",
                 "webhook_url": f"{s.public_base_url}/webhooks/elevenlabs/post-call"}})
             print("workspace webhook:", r.status_code, r.text)
             r.raise_for_status()
