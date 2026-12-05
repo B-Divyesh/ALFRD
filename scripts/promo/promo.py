@@ -925,6 +925,7 @@ def s_end(t):
     text(c, "The agent in the middle whose numbers come with proofs.", W / 2, 440, "med", 44, WHITE, ease_out(prog(t, 1.0, 1.6)), "ct")
     text(c, "Everything happens in a message.", W / 2, 510, "med", 36, (150, 180, 255), ease_out(prog(t, 1.4, 2.0)), "ct")
     text(c, "ALFRD × COGNITION  ·  AGENTS IN THE MIDDLE", W / 2, 600, "semi", 30, (170, 190, 240), ease_out(prog(t, 1.8, 2.4)), "ct")
+    text(c, "Text  +1 (205) 261-1117  -  one number, everything handled.", W / 2, 680, "semi", 34, WHITE, ease_out(prog(t, 2.2, 2.8)), "ct")
     text(c, "Keane & Keith synthetic data, Alfrd (CC BY 4.0)", W / 2, 1010, "med", 22, (120, 135, 175), p, "ct")
     return c
 
