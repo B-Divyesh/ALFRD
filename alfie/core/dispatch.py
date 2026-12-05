@@ -204,7 +204,7 @@ async def publish(event: Event, user_ids: list[str] | None = None) -> list[dict[
         attachments: list[Any] = []
         if route == "call":
             brief = CallBrief(
-                to_number=user.get("phone") or ev.data.get("call_to", ""),
+                to_number="" if ev.data.get("no_call") else (ev.data.get("call_to") or user.get("phone") or ""),
                 person_name=user["name"],
                 reason=ev.title,
                 details=ev.data.get("spoken_details", ev.body),
@@ -455,8 +455,12 @@ async def handle_call_result(event_id: str, transcript: str, collected: dict[str
     if collected.get("note"):
         lines.append(f"Noted: {str(collected['note'])[:300]}")
     ch, addr = address_for(user)
-    await channels.send(ch, addr, persona_prefix(user, ch, addr) + "\n".join(lines),
+    wrap = "\n".join(lines)
+    await channels.send(ch, addr, persona_prefix(user, ch, addr) + wrap,
                         links=[Link("Details and evidence", event_link(event_id))], event_id=event_id)
+    rang = (store.loads(event["payload"]).get("data") or {}).get("call_to", "")
+    if rang and (ch, addr) != ("imessage", rang):  # the call rang another phone (the demo line): tell that phone too
+        await channels.send("imessage", rang, wrap, links=[Link("Details and evidence", event_link(event_id))], event_id=event_id)
     store.audit("voice", "call_wrapup", wrap_key)
 
 

@@ -10,6 +10,7 @@ reviewer persona is created at the same addresses.
 """
 from __future__ import annotations
 
+import re
 import secrets
 from typing import Any
 
@@ -31,7 +32,22 @@ def ensure_columns() -> None:
 
 
 def bare(addr: str) -> str:
-    return (addr or "").replace("whatsapp:", "").strip()
+    return normalise_phone((addr or "").replace("whatsapp:", "").strip())
+
+
+def normalise_phone(number: str) -> str:
+    """'+44 07467 315772', '07467315772' and '00447467315772' are all +447467315772. Non-numbers pass through."""
+    raw = (number or "").strip()
+    if not raw or "@" in raw or not re.fullmatch(r"[+\d\s().-]+", raw):
+        return raw
+    digits = re.sub(r"[^\d+]", "", raw)
+    if digits.startswith("00"):
+        digits = "+" + digits[2:]
+    if digits.startswith("+440"):
+        digits = "+44" + digits[4:]
+    if digits.startswith("0") and len(digits) == 11:
+        digits = "+44" + digits[1:]
+    return digits
 
 
 def user_key(user_id: str) -> str:

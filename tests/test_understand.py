@@ -110,3 +110,15 @@ def test_new_explainers_pass_the_proof_gate():
         verdict = gate.check(spec["script"], t0)
         assert verdict.ok, (kind, verdict.unproven)
         assert len(spec["script"]) <= 650
+
+
+def test_analytical_questions_are_left_for_the_agent(helen):
+    """A comparison is not a topic lookup: one stray keyword must not produce a canned answer."""
+    from alfie.agent import understand as u
+    from alfie.core import store
+
+    q = "Compare my three flats: which one earns me the most after its costs since October, and why?"
+    assert u.COMPLEX.search(q)
+    reply = ask(q)
+    assert "£1,333.23 lower" not in reply, "must not answer with the October explanation"
+    assert store.one("SELECT count(*) AS n FROM tasks WHERE kind='devin'")["n"] == 1

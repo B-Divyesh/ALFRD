@@ -22,3 +22,10 @@ def _no_progress_pings_or_prewarm(monkeypatch):
     """Background niceties are off in tests unless a test turns them on."""
     monkeypatch.setenv("DEVIN_PROGRESS_SECONDS", "0")
     monkeypatch.setenv("PREWARM_DISABLED", "1")
+
+
+@_pytest.fixture(autouse=True)
+def _email_guards_off_in_tests(monkeypatch):
+    """The quota guards in .env (pause, cap) must not change test behaviour; tests set them when they test them."""
+    monkeypatch.setenv("EMAIL_PAUSED", "0")
+    monkeypatch.setenv("EMAIL_MAX_PER_DAY", "1000")

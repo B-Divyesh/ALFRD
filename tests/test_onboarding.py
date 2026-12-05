@@ -106,3 +106,32 @@ def test_demo_call_button_runs_the_whole_flow(fresh, monkeypatch):
     # reset clears this account's demo and re-sends the welcome
     out = c.post("/api/me/demo/reset", headers={"X-Alfie-Key": onboarding.user_key(helen["id"])}).json()
     assert out["ok"] and store.one("SELECT count(*) AS n FROM tasks")["n"] == 0
+
+
+def test_demo_call_rings_the_demo_line_and_follow_ups_reach_it(fresh, monkeypatch):
+    """With a demo line set, the button rings it whatever phone the account has, test mode places no call,
+    and after a yes the phone that answered also gets the message and the wrap-up."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from alfie.agent import onboarding
+    from alfie.api import demo_routes
+    from alfie.core import dispatch, store
+    from alfie.core.models import InboundMessage
+
+    monkeypatch.setenv("DEMO_CALL_NUMBER", "+447700900999")
+    asyncio.run(dispatch.handle_inbound(InboundMessage("email", "judge@example.org", "hi")))
+    helen = store.one("SELECT * FROM users WHERE role='client'")
+    app = FastAPI(); app.include_router(demo_routes.router)
+    c = TestClient(app)
+    H = {"X-Alfie-Key": onboarding.user_key(helen["id"])}
+    dry = c.post("/api/me/demo/call", headers=H, params={"dry": 1}).json()
+    assert dry["ok"] and not dry["called"] and "no call placed" in dry["note"].lower()
+    assert store.one("SELECT count(*) AS n FROM outbox WHERE channel='voice'")["n"] == 0
+    r = c.post("/api/me/demo/call", headers=H).json()
+    assert store.one("SELECT to_addr FROM outbox WHERE channel='voice' ORDER BY created DESC LIMIT 1")["to_addr"] == "+447700900999"
+    asyncio.run(dispatch.handle_call_result(r["event"], "user: yes", {"decision": "approve", "call_id": "CA9"}))
+    to_phone = [b for ch, to, b in _out() if ch == "imessage" and to == "+447700900999"]
+    assert any("Protecting Marcus's deposit" in b and "Hi Helen" in b for b in to_phone), "the phone that answered gets the message and document"
+    assert any("Thanks for taking the call" in b and "You said yes" in b for b in to_phone), "and the wrap-up"
+    assert onboarding.normalise_phone("+4407467315772") == "+447467315772"

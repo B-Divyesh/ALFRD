@@ -34,6 +34,7 @@ def main() -> None:
     ap.add_argument("--base", default=env.get("PUBLIC_BASE_URL", "http://127.0.0.1:8000"))
     ap.add_argument("--email", default="")
     ap.add_argument("--devin", action="store_true")
+    ap.add_argument("--call", action="store_true", help="really ring the demo phone (default: test mode, no call placed)")
     a = ap.parse_args()
     c = httpx.Client(base_url=a.base, timeout=180)
     admin = {"Authorization": f"Bearer {env.get('API_TOKEN', '')}"}
@@ -107,7 +108,7 @@ def main() -> None:
     check("approve -> the answer arrives", any("£6,979.11" in (i.get("text") or "") for i in feed()[0] if i.get("kind") == "out"), rep.get("reply", "")[:50])
     m, s = ask("8", txt("quarterly update for HMRC is prepared"))
     check("file my quarterly update: prepared, waiting for one approval", bool(m) and any("ready to send" in (d.get("proposed_action") or "") for d in feed()[1]), f"{s:.1f}s")
-    d = c.post("/api/me/demo/call", headers=H).json()
+    d = c.post("/api/me/demo/call", headers=H, params={} if a.call else {"dry": 1}).json()
     time.sleep(3)
     items, dec = feed()
     check("urgent-call button -> alert with a voice note", d.get("ok") and any(att("audio")(i) for i in items), d.get("note", "")[:70])

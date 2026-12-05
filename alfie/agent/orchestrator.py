@@ -187,11 +187,15 @@ async def action_send_client_message(payload: dict[str, Any]) -> str:
             doc_note = f" with the document \"{payload['document'].get('title', 'Document')}\": {doc['share_url']}"
         except Exception as e:
             log.warning("case document failed: %s", e)
-    sent = []
+    sent, reached = [], set()
     for u in [t for t in targets if t]:
         ch, addr = dispatch.address_for(u)
         r = await channels.send(ch, addr, text, links=links, attachments=attachments)
+        reached.add((ch, addr))
         sent.append(f"{u['name']} via {ch}{' (dry run)' if r.dry_run else ''}")
+    rang = payload.get("call_to", "")
+    if rang and ("imessage", rang) not in reached:  # the decision was taken on the demo phone: it gets the message and document too
+        await channels.send("imessage", rang, text, links=links, attachments=attachments)
     return ("Sent to " + ", ".join(sent) + doc_note) if sent else "No client contact on file."
 
 

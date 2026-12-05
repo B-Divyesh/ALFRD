@@ -122,6 +122,17 @@ def configured(channel: str) -> bool:
     return False
 
 
+def _email_held(channel: str) -> str:
+    """Protect the email quota: EMAIL_PAUSED=1 stops live email; EMAIL_MAX_PER_DAY (default 20) caps it per 24 hours."""
+    if channel != "email":
+        return ""
+    if os.environ.get("EMAIL_PAUSED", "").strip() == "1":
+        return "email paused"
+    cap = int(os.environ.get("EMAIL_MAX_PER_DAY", "20") or 20)
+    row = store.one("SELECT COUNT(*) AS n FROM outbox WHERE channel='email' AND dry_run=0 AND ok=1 AND created > ?", (store.now() - 86400,))
+    return "email daily limit reached" if row and row["n"] >= cap else ""
+
+
 def _user_for_copy(channel: str, to: str, text: str) -> dict | None:
     """Who a message is for, so their inbox can get a copy. On a shared number the 'For Fiona (accountant):'
     prefix says which persona it is; otherwise it is the client."""
@@ -143,7 +154,9 @@ def _user_for_copy(channel: str, to: str, text: str) -> dict | None:
 async def _email_copy(channel: str, to: str, text: str, links: list, attachments: list, buttons: list, event_id: str) -> None:
     """A person who gave an email also gets the things that matter in their inbox: anything with a
     document, a video, a link, an approval or an alert. Short chat replies stay in the chat."""
-    if channel == "email" or not (links or attachments or buttons or event_id):
+    if channel == "email" or os.environ.get("EMAIL_COPIES", "0").strip() != "1":
+        return  # copies to the inbox are off unless EMAIL_COPIES=1 (each one counts against the email quota)
+    if not (links or attachments or buttons or event_id):
         return
     if force_dry_run() or not configured("email"):
         return
@@ -198,7 +211,7 @@ async def send(
         if channel == "web":
             await _email_copy(channel, to, text, links, attachments, buttons, event_id)
         return SendResult(ok=True, channel=channel, to=to, dry_run=True)
-    held = live_send_blocked(channel, to)
+    held = live_send_blocked(channel, to) or _email_held(channel)
     if held:
         record(channel, to, body, payload, dry_run=True, ok=True, error=held, event_id=event_id)
         return SendResult(ok=True, channel=channel, to=to, dry_run=True, error=held)

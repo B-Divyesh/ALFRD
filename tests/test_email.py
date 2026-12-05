@@ -265,6 +265,7 @@ def test_website_users_with_an_email_get_important_messages_by_email_too(tmp_pat
                      "VALUES ('u','o','Helen','client','carter','helen@example.org','web',0)")
     monkeypatch.setenv("RESEND_API_KEY", "re_test")
     monkeypatch.setenv("EMAIL_FROM", "alfie@mail.example.org")
+    monkeypatch.setenv("EMAIL_COPIES", "1")
     sent = []
     base.set_transport(httpx.MockTransport(lambda r: (sent.append(r), httpx.Response(200, json={"id": "em_1"}))[1]))
     try:

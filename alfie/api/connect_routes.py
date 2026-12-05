@@ -29,13 +29,10 @@ CHANNELS = ("telegram", "whatsapp", "imessage", "email", "web")
 
 
 def _phone(value: str) -> str:
-    """Light normalisation to E.164: keep + and digits; UK 07... -> +447..."""
-    v = re.sub(r"[^\d+]", "", (value or "").replace("whatsapp:", ""))
-    if v.startswith("00"):
-        v = "+" + v[2:]
-    elif v.startswith("0") and len(v) == 11:
-        v = "+44" + v[1:]
-    return v
+    """Any way of typing a UK mobile becomes +447...: '07467 315772', '+44 07467315772', '00447467315772'."""
+    from alfie.agent import onboarding
+
+    return onboarding.normalise_phone(value or "")
 
 
 def _contact(value: str) -> str:

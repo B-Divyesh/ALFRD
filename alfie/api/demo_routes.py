@@ -54,7 +54,7 @@ def _critical_case() -> Event | None:
 
 @router.post("/api/me/demo/call")
 async def demo_call(x_alfie_key: str = Header(default=""), ukey: str = Query(default=""), authorization: str = Header(default=""),
-                    token: str = Query(default=""), user_id: str = Query(default="")) -> dict[str, Any]:
+                    token: str = Query(default=""), user_id: str = Query(default=""), dry: int = Query(default=0)) -> dict[str, Any]:
     person = _person(x_alfie_key, ukey, authorization, token, user_id)
     reviewer = onboarding.ensure_reviewer(person) if person["role"] != "accountant" else person
     base = await asyncio.to_thread(_critical_case)
@@ -65,16 +65,18 @@ async def demo_call(x_alfie_key: str = Header(default=""), ukey: str = Query(def
     import os
 
     demo_line = os.environ.get("DEMO_CALL_NUMBER", "").strip()  # the one phone the trial line may ring
-    ev.data = {**ev.data, "dedupe_key": f"demo-call-{time.time_ns()}", "call_to": demo_line,
+    ev.data = {**ev.data, "dedupe_key": f"demo-call-{time.time_ns()}", "call_to": "" if dry else demo_line, "no_call": bool(dry),
                "call_script": CALL_SCRIPT.format(first=(reviewer.get("name") or "there").split()[0])}
     routed = await dispatch.publish(ev, [reviewer["id"]])
     r = routed[0] if routed else {}
     call = r.get("call") or {}
-    phone = reviewer.get("phone", "") or demo_line
+    phone = "" if dry else (demo_line or reviewer.get("phone", ""))
     if call.get("ok") and not call.get("dry_run"):
         note = f"Calling {phone} now - press 1 or say yes to approve."
     elif phone:
         note = f"Couldn't place a live call to {phone} (the phone line only reaches verified numbers), so the alert was sent as a message with a voice note."
+    elif dry:
+        note = "Test mode: no call placed. The alert was sent as a message with a voice note."
     else:
         note = "No phone number on this account, so the alert was sent as a message with a voice note."
     return {"ok": True, "route": r.get("route"), "event": r.get("event"), "task": r.get("task"), "to": phone,

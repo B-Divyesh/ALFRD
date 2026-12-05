@@ -75,6 +75,11 @@ TOPICS: dict[str, dict[str, Any]] = {
 MONTH_TOPIC = {"september": "payout_sep", "october": "payout_oct", "november": "payout_nov"}
 
 
+# Questions that need working out (comparisons, what-ifs, rankings, advice): never answered by a topic lookup.
+COMPLEX = re.compile(r"\b(compare|comparison|versus|vs\.?|which (one|flat|of)|rank|best|worst|most|least|what if|suppose|should i|"
+                     r"would it|is it worth|forecast|predict|project(ion)?|plan|scenario|per flat|each flat|break ?even)\b", re.I)
+
+
 def ask_type(text: str) -> str:
     for name, rx in ASK:
         if rx.search(text or ""):
@@ -286,6 +291,10 @@ async def respond(user: dict[str, Any], msg: InboundMessage, stage: str = "early
             await orchestrator._reply(user, msg, f"{PLAIN_INTRO.get(topic, 'No problem. Here it is simply:')} {plain}\n\nI'm sending a short video that walks through it.")
             return await demo.send_video(TOPICS[topic]["video"], user, msg, quiet=True)
 
+        if COMPLEX.search(text):
+            if topic and score >= 1.5:
+                remember(user["id"], topic)
+            return None
         ask = ask_type(text)
         if ask == "what_is":
             g = glossary_answer(text)
@@ -305,7 +314,7 @@ async def respond(user: dict[str, Any], msg: InboundMessage, stage: str = "early
         return None
 
     topic, score = topic_of(text)
-    if topic and score >= 1.5:
+    if topic and score >= 2.5 and not COMPLEX.search(text):  # needs two clear signals, not one stray word
         body = answer_topic(topic, ask_type(text), client)
         if body:
             remember(user["id"], topic)
@@ -317,7 +326,7 @@ def quick_context(user: dict[str, Any], text: str) -> str:
     """For a question nothing above recognises: the closest facts we already have, to send while the agent works."""
     client = user.get("client") or "carter"
     topic, score = topic_of(text)
-    if topic and score >= 1:
+    if topic and score >= 2.5 and not COMPLEX.search(text or ""):  # only when we are sure it is the same subject
         body = answer_topic(topic, ask_type(text), client)
         if body:
             remember(user["id"], topic)
