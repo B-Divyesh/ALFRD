@@ -26,6 +26,7 @@
 
   <div class="demo-bar" role="group" aria-label="Demo controls">
     <span class="lbl">Demo controls</span>
+    <button class="secondary small" id="btn-ring" type="button">Call Alfie</button>
     <button class="secondary small" id="btn-call" type="button">Trigger urgent call</button>
     <button class="ghost small" id="btn-reset" type="button">Reset my demo</button>
   </div>
@@ -251,6 +252,30 @@
     } catch (err) {
       toast(err.status === 404 ? "The call demo isn't switched on for this server yet." : "Couldn't start the call: " + err.message);
     } finally { $("btn-call").disabled = false; clearTimeout(timer); refresh(); }
+  });
+
+  // Call Alfie from the browser: an ElevenLabs voice agent whose only tool is Alfie itself. Calls are the urgent lane.
+  $("btn-ring").addEventListener("click", async () => {
+    try {
+      const info = await call("/api/me/callin");
+      const ring = info && info.phone_number ? " or ring " + info.phone_number : "";
+      if (!info || !info.agent_id) { toast("Calling isn't set up on this server yet" + (ring ? " -" + ring : "")); return; }
+      if (!document.getElementById("convai-embed")) {
+        const sc = document.createElement("script");
+        sc.id = "convai-embed"; sc.src = "https://unpkg.com/@elevenlabs/convai-widget-embed"; sc.async = true; sc.type = "text/javascript";
+        document.body.appendChild(sc);
+      }
+      if (!document.querySelector("elevenlabs-convai")) {
+        const w = document.createElement("elevenlabs-convai");
+        w.setAttribute("agent-id", info.agent_id);
+        w.setAttribute("dynamic-variables", JSON.stringify({ user_key: ukey }));
+        document.body.appendChild(w);
+      }
+      toast("Tap the call bubble and speak - Alfie treats calls as urgent" + (ring ? "," + ring : ""));
+      waitingUntil = Date.now() + 120000;
+    } catch (err) {
+      toast(err.status === 404 ? "Calling isn't set up on this server yet" : "Couldn't set up the call: " + err.message);
+    }
   });
 
   $("btn-reset").addEventListener("click", async () => {

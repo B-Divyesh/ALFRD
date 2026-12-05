@@ -85,12 +85,14 @@ def proven_values(cited: list[str], since: float) -> tuple[set[int], int]:
     return vals, len(rows)
 
 
-def check(text: str, since: float) -> GateResult:
+def check(text: str, since: float, extra_ids: list[str] | None = None) -> GateResult:
+    """`extra_ids`: certificates that back what the agent was given to work from (the client's
+    digest), so those amounts pass without being cited one by one."""
     amounts = amounts_in(text)
     cited = sorted({"cert_" + h.lower() for h in CERT_RX.findall(text or "")})
     if not amounts:
         return GateResult(ok=True, cited=cited)
-    vals, n = proven_values(cited, since)
+    vals, n = proven_values(sorted(set(cited) | set(extra_ids or [])), since)
     vals |= rule_values()
     unproven = [raw for raw, p in amounts if p not in vals]
     return GateResult(ok=not unproven, amounts=[raw for raw, _ in amounts], unproven=unproven, cited=cited,

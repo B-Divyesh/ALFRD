@@ -335,6 +335,100 @@ def _month_payout(month: int, kind: str):
     return builder
 
 
+def _deposit(proofs) -> dict[str, Any]:
+    from alfie.engine import carter_engine as ce
+    from alfie.rules import uk_tax
+
+    led = ce.build_ledger()
+    l = next(x for st in led.books.statements for x in st.lines if x.kind == "tenant_funds")
+    lo, hi = uk_tax.deposit_penalty_range(l.amount_p)
+    deadline = uk_tax.deposit_protection_deadline(l.date)
+    proofs.add("Claim range", "penalty_range", {"deposit_p": l.amount_p}, {"min_p": lo, "max_p": hi})
+    proofs.add("Deadline", "deadline", {"received": l.date.isoformat(), "days": 30}, {"deadline": deadline.isoformat()})
+    script = (f"Hi Helen. Here's the deposit, simply. When Marcus moved into Flat 2, he paid a deposit of {fmt_p(l.amount_p)}. "
+              f"Hollybush passed it to you, and it went into your savings. The law says a deposit must sit in a government approved "
+              f"protection scheme within thirty days, so by the {deadline:%-d} of {deadline:%B}. If it isn't protected, Marcus could claim "
+              f"up to {fmt_p(hi)}. It isn't income, so it's not in your tax figures. Protect it today and send us the certificate.")
+    scenes = [
+        {"type": "title", "title": KINDS["deposit_explained"]["title"], "subtitle": "Flat 2 · Marcus Bello", "weight": 0.9},
+        {"type": "bullets", "title": "What happened", "weight": 2.0, "items": [
+            f"Marcus paid a deposit of {fmt_p(l.amount_p)}", "Hollybush passed it to you", "It went into your savings account"]},
+        {"type": "bullets", "title": "What the law says", "weight": 2.0, "items": [
+            f"Protect it in a government scheme by {deadline:%-d %B %Y}", f"If not, Marcus could claim up to {fmt_p(hi)}",
+            "It is not income, so it is not taxed"]},
+        {"type": "end", "title": "Do this today", "weight": 1.0, "lines": ["Protect it with DPS, mydeposits or TDS.", "Send us the certificate."]},
+    ]
+    excel = {"title": "Helen Carter - the Flat 2 deposit", "subtitle": "What it is and what to do", "sections": [
+        {"heading": "The figures", "table": {"columns": ["What", "Amount"], "money_cols": [1], "rows": [
+            ["Deposit received", l.amount_p], ["Smallest claim (1x)", lo], ["Largest claim (3x)", hi]]}}],
+        "footer": "Keane & Keith synthetic data, Alfrd (CC BY 4.0). Figures proved by the Lean 4 kernel."}
+    return {"script": script, "captions": _sentences(script), "scenes": scenes, "excel": excel}
+
+
+def _architect(proofs) -> dict[str, Any]:
+    from alfie.clients import carter
+    from alfie.engine import carter_engine as ce
+    from alfie.rules import uk_tax
+
+    c = ce.close(certify=False)
+    fee = next(-l.amount_p for l in ce.build_ledger().books.bank_lines() if l.kind == "capital_review")
+    salary = carter.last_year()["salary"][0]
+    right = uk_tax.property_tax(ce.YEAR, salary, c["profit_p"], c["finance_costs_p"])
+    wrong = uk_tax.property_tax(ce.YEAR, salary, c["profit_p"] - fee, c["finance_costs_p"])
+    under = right.extra_tax_p - wrong.extra_tax_p
+    proofs.add("The fee", "difference", {"a_p": c["profit_p"], "b_p": c["profit_p"] - fee}, {"diff_p": fee})
+    proofs.add("Tax understated as a repair", "difference", {"a_p": right.extra_tax_p, "b_p": wrong.extra_tax_p}, {"diff_p": under})
+    script = (f"Hi Helen. Here's the architect's bill, simply. You paid {fmt_p(fee)} for a survey and planning drawings for a new loft above Flat 3. "
+              f"A repair puts something back the way it was, and repairs come off your rent. A new loft adds something that wasn't there, "
+              f"so it counts as capital, and it can't come off your rent. Counted as a repair, your tax would have been understated by {fmt_p(under)}. "
+              f"Keep the loft invoices together. They can reduce the tax when you sell.")
+    scenes = [
+        {"type": "title", "title": KINDS["architect_explained"]["title"], "subtitle": "Plumb Line Architects · invoice PLA-2611", "weight": 0.9},
+        {"type": "bullets", "title": "Repair or improvement?", "weight": 2.4, "items": [
+            "A repair puts something back the way it was", "A new loft adds something that was not there", f"So the {fmt_p(fee)} is capital, not a repair"]},
+        {"type": "bullets", "title": "Why it matters", "weight": 1.8, "items": [
+            "Capital costs do not come off your rent", f"As a repair, tax would be understated by {fmt_p(under)}", "It can reduce the tax when you sell"]},
+        {"type": "end", "title": "What to do", "weight": 0.9, "lines": ["Keep every loft invoice together.", "Fiona confirms the treatment."]},
+    ]
+    excel = {"title": "Helen Carter - the architect's fee", "subtitle": "Capital, not a repair", "sections": [
+        {"heading": "The figures", "table": {"columns": ["What", "Amount"], "money_cols": [1], "rows": [
+            ["Architect's fee", fee], ["Tax understated if booked as a repair", under]]}}],
+        "footer": "Keane & Keith synthetic data, Alfrd (CC BY 4.0). Figures proved by the Lean 4 kernel."}
+    return {"script": script, "captions": _sentences(script), "scenes": scenes, "excel": excel}
+
+
+def _mortgage(proofs) -> dict[str, Any]:
+    from alfie.engine import carter_engine as ce
+
+    c = ce.close()  # certifies the interest total
+    interest = c["finance_costs_p"]
+    credit = interest * 2000 // 10000
+    proofs.add("Twenty percent of the interest", "letting_fee", {"rent_p": interest, "rate_bp": 2000, "vat_bp": 0},
+               {"fee_p": credit, "vat_p": 0, "total_p": credit})
+    script = (f"Hi Helen. Here's how your mortgage interest works for tax. So far this year you've paid {fmt_p(interest)} in interest across "
+              f"the three flats. You can't take that off your rent. Instead, you get a credit worth twenty percent of it, which is about "
+              f"{fmt_p(credit)} so far. The part of your Flat 3 payment that repays the loan itself doesn't count at all.")
+    scenes = [
+        {"type": "title", "title": KINDS["mortgage_explained"]["title"], "subtitle": "Three buy-to-let mortgages", "weight": 0.9},
+        {"type": "bullets", "title": "How it works", "weight": 2.6, "items": [
+            f"Interest paid so far: {fmt_p(interest)}", "It does not come off your rent", f"You get a 20% credit instead: about {fmt_p(credit)}"]},
+        {"type": "bullets", "title": "And the rest", "weight": 1.5, "items": [
+            "Repaying the loan itself never counts", "From April 2027 the credit rises to 22%"]},
+        {"type": "end", "title": "Every figure checked", "weight": 0.9, "lines": ["From your lender's printouts.", "Proved by the Lean kernel."]},
+    ]
+    excel = {"title": "Helen Carter - mortgage interest", "subtitle": "6 April to 30 November 2026", "sections": [
+        {"heading": "The figures", "table": {"columns": ["What", "Amount"], "money_cols": [1], "rows": [
+            ["Interest paid so far", interest], ["20% credit so far", credit]]}}],
+        "footer": "Keane & Keith synthetic data, Alfrd (CC BY 4.0). Figures proved by the Lean 4 kernel."}
+    return {"script": script, "captions": _sentences(script), "scenes": scenes, "excel": excel}
+
+
+KINDS.update({
+    "deposit_explained": {"title": "The tenant's deposit, simply", "one_line": "What Marcus's deposit is, the deadline, and what to do today."},
+    "architect_explained": {"title": "Repair or improvement?", "one_line": "Why the architect's fee can't come off your rent."},
+    "mortgage_explained": {"title": "How mortgage interest works for tax", "one_line": "Why interest earns a credit and repayments don't count."},
+})
+
 KINDS.update({
     "tax_bill": {"title": "What to put aside for tax", "one_line": "What is due on 31 January and 31 July, and how it is built."},
     "year_so_far": {"title": "Your year so far", "one_line": "April to November: rent in, costs out, and the profit that is left."},
@@ -343,7 +437,8 @@ KINDS.update({
 })
 
 BUILDERS = {"october_payout": _october, "chancellor_2027": _chancellor, "tax_bill": _tax_bill, "year_so_far": _year_so_far,
-            "september_payout": _month_payout(9, "september_payout"), "november_payout": _month_payout(11, "november_payout")}
+            "september_payout": _month_payout(9, "september_payout"), "november_payout": _month_payout(11, "november_payout"),
+            "deposit_explained": _deposit, "architect_explained": _architect, "mortgage_explained": _mortgage}
 
 
 def kind_for(text: str) -> str:
@@ -351,6 +446,12 @@ def kind_for(text: str) -> str:
     t = (text or "").lower()
     if any(w in t for w in ("2027", "budget", "chancellor", "tax change", "rates")):
         return "chancellor_2027"
+    if "deposit" in t:
+        return "deposit_explained"
+    if any(w in t for w in ("architect", "loft", "capital")):
+        return "architect_explained"
+    if any(w in t for w in ("mortgage", "interest")):
+        return "mortgage_explained"
     if any(w in t for w in ("put aside", "tax bill", "owe", "january", "set aside", "how much tax", "my tax")):
         return "tax_bill"
     if any(w in t for w in ("year", "quarter", "profit", "so far", "overall", "expenses", "financial")):

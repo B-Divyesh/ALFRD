@@ -62,12 +62,15 @@ async def demo_call(x_alfie_key: str = Header(default=""), ukey: str = Query(def
         raise HTTPException(409, "no critical case in the demo books")
     ev = copy.deepcopy(base)
     ev.id = ""
-    ev.data = {**ev.data, "dedupe_key": f"demo-call-{time.time_ns()}",
+    import os
+
+    demo_line = os.environ.get("DEMO_CALL_NUMBER", "").strip()  # the one phone the trial line may ring
+    ev.data = {**ev.data, "dedupe_key": f"demo-call-{time.time_ns()}", "call_to": demo_line,
                "call_script": CALL_SCRIPT.format(first=(reviewer.get("name") or "there").split()[0])}
     routed = await dispatch.publish(ev, [reviewer["id"]])
     r = routed[0] if routed else {}
     call = r.get("call") or {}
-    phone = reviewer.get("phone", "")
+    phone = reviewer.get("phone", "") or demo_line
     if call.get("ok") and not call.get("dry_run"):
         note = f"Calling {phone} now - press 1 or say yes to approve."
     elif phone:
@@ -104,26 +107,45 @@ async def demo_reset(x_alfie_key: str = Header(default=""), ukey: str = Query(de
 
 
 def prewarm() -> None:
-    """Make the demo instant: compute and cache the answers, proofs, explainer videos and call audio once."""
+    """Make the demo instant: compute and cache the answers, proofs, explainer videos and call audio once.
+    The videos render two at a time in the background while the engine results are computed here."""
     import logging
+    from concurrent.futures import ThreadPoolExecutor
 
     log = logging.getLogger("alfie.prewarm")
     t0 = time.time()
     try:
-        for route in ("close", "advise", "issues", "chase"):
-            orchestrator.cached(route, onboarding.DEMO_CLIENT)
-        from alfie.engine import pipeline
+        orchestrator.cached("close", onboarding.DEMO_CLIENT)  # also builds the Lean library once, before anything runs in parallel
+    except Exception as e:
+        log.warning("engine prewarm failed: %s", e)
+    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="alfie-video")  # two renders at a time (memory)
+    videos = []
+    try:
+        from alfie.media import explainers
 
-        pipeline.run(onboarding.DEMO_CLIENT)
+        videos = [pool.submit(explainers.build, item["kind"]) for item in explainers.available()]
+    except Exception as e:
+        log.warning("video prewarm skipped: %s", e)
+    try:
+        for route in ("advise", "issues", "chase"):
+            orchestrator.cached(route, onboarding.DEMO_CLIENT)
+        from alfie.agent import context
+
+        context.digest_text(onboarding.DEMO_CLIENT)           # what the agent is given up front
+        context.client_certificate_ids(onboarding.DEMO_CLIENT)  # includes the pipeline run
     except Exception as e:
         log.warning("engine prewarm failed: %s", e)
     try:
-        from alfie.media import explainers, tts
+        from alfie.media import tts
 
-        for item in explainers.available():
-            explainers.build(item["kind"])
         for text in (CALL_SCRIPT.format(first="Fiona"), "Press 1 or say yes to go ahead. Press 2 or say no to leave it."):
             tts.synthesize(text)
     except Exception as e:
-        log.warning("media prewarm skipped: %s", e)
+        log.warning("call audio prewarm skipped: %s", e)
+    for f in videos:
+        try:
+            f.result()
+        except Exception as e:
+            log.warning("video prewarm failed: %s", e)
+    pool.shutdown(wait=False)
     log.info("prewarm done in %.1fs", time.time() - t0)

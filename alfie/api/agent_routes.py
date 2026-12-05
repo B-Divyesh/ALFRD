@@ -102,6 +102,28 @@ async def pipeline(client: str, include_this_week: bool = True) -> Any:
         raise HTTPException(404, str(e))
 
 
+@router.get("/api/agent/clients/{client}/context")
+async def client_context(client: str) -> Any:
+    """Everything about a client in ONE response; the parts are gathered concurrently."""
+    from alfie.agent import context
+    from alfie.engine import filing
+
+    def profile_text() -> str:
+        prof = config.settings.pack_dir / "clients" / client / "PROFILE.md"
+        return prof.read_text() if prof.exists() else ""
+
+    try:
+        close_, advise_, issues_, chase_, pipe, prof = await asyncio.gather(
+            asyncio.to_thread(orchestrator.cached, "close", client), asyncio.to_thread(orchestrator.cached, "advise", client),
+            asyncio.to_thread(orchestrator.cached, "issues", client), asyncio.to_thread(orchestrator.cached, "chase", client),
+            asyncio.to_thread(context.pipeline_summary, client), asyncio.to_thread(profile_text))
+        digest = await asyncio.to_thread(context.digest, client)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    return _jsonable({"digest": digest, "close": close_, "advise": advise_, "issues": issues_, "chase": chase_, "pipeline": pipe,
+                      "obligations": filing.obligations(client), "profile": prof})
+
+
 @router.get("/api/agent/rules")
 def rules() -> Any:
     from alfie.rules import uk_tax
@@ -140,6 +162,55 @@ def documents(body: DocIn) -> Any:
     return generate.create_and_store(org_id, body.kind, spec, client=body.client, folder="agent")
 
 
+def _org_for(client: str, org_id: str = "") -> str:
+    return org_id or (store.one("SELECT org_id FROM users WHERE client=? ORDER BY created LIMIT 1", (client,)) or {}).get("org_id", "default")
+
+
+async def prove_and_build(verify: list[dict[str, Any]], documents: list[dict[str, Any]], client: str, org_id: str) -> tuple[list[dict], list[dict]]:
+    """One Lean run for every claim, and every document rendered, all at the same time."""
+    from alfie.docs import generate
+
+    def one_doc(d: dict[str, Any]) -> dict[str, Any]:
+        spec = generate.spec_from_dict({"title": d.get("title", "Document"), "subtitle": d.get("subtitle", ""),
+                                        "sections": d.get("sections", []), "footer": d.get("footer", "")})
+        row = generate.create_and_store(org_id, d.get("kind", "pdf"), spec, client=client, folder="agent")
+        return {"title": d.get("title", "Document"), "kind": d.get("kind", "pdf"), "share_url": row["share_url"], "id": row["id"]}
+
+    def claim(v: dict[str, Any]) -> tuple[str, dict, dict]:
+        # tolerate inputs written at the top level: {"kind": "sum", "items_p": [...], "outputs": {...}}
+        inputs = v.get("inputs") or {k: x for k, x in v.items() if k not in ("kind", "inputs", "outputs")}
+        return v.get("kind", ""), inputs, v.get("outputs") or {}
+
+    claims = [claim(v) for v in verify]
+    jobs = [asyncio.to_thread(certify_batch, claims)] + [asyncio.to_thread(one_doc, d) for d in documents]
+    done = await asyncio.gather(*jobs, return_exceptions=True)
+    certs = done[0] if not isinstance(done[0], Exception) else [
+        {"id": "", "kind": k, "verified": False, "log": f"verification failed: {done[0]}"} for k, _, _ in claims]
+    docs = []
+    for d, r in zip(documents, done[1:]):
+        docs.append(r if not isinstance(r, Exception) else {"title": d.get("title", "Document"), "kind": d.get("kind", "pdf"),
+                                                            "share_url": "", "id": "", "error": str(r)[:200]})
+    return [{"id": c.get("id", ""), "kind": c.get("kind", ""), "verified": bool(c.get("verified")), "log": (c.get("log") or "")[:300]}
+            for c in certs], docs
+
+
+class BatchIn(BaseModel):
+    client: str = "carter"
+    org_id: str = ""
+    verify: list[dict[str, Any]] = Field(default_factory=list)
+    documents: list[dict[str, Any]] = Field(default_factory=list)
+
+
+@router.post("/api/agent/batch")
+async def batch(body: BatchIn) -> Any:
+    """Prove several figures (one Lean run) and create several documents in one request, concurrently."""
+    import time
+
+    t0 = time.time()
+    certs, docs = await prove_and_build(body.verify, body.documents, body.client, _org_for(body.client, body.org_id))
+    return {"certificates": certs, "documents": docs, "seconds": round(time.time() - t0, 2)}
+
+
 class NotifyIn(BaseModel):
     user_id: str
     title: str
@@ -166,26 +237,47 @@ async def notify(body: NotifyIn) -> Any:
 class ResultIn(BaseModel):
     text: str
     links: list[dict[str, str]] = Field(default_factory=list)
+    verify: list[dict[str, Any]] = Field(default_factory=list)      # new figures to prove before the answer is checked
+    documents: list[dict[str, Any]] = Field(default_factory=list)   # documents to create and attach
+
+
+HOW_TO_FIX = ("Every £ figure must be one you were given (quote it exactly) or one you prove in this same call: add a "
+              "\"verify\" item for it (kind sum | difference | split | letting_fee | property_tax, with inputs and outputs in pence) "
+              "and POST the result again. Do not put certificate ids in the text.")
 
 
 @router.post("/api/agent/tasks/{task_id}/result")
 async def task_result(task_id: str, body: ResultIn) -> Any:
+    """The agent's final answer. One call can also prove new figures and create documents: both run
+    concurrently, then the figure gate checks the text and the answer is delivered."""
     task = store.one("SELECT * FROM tasks WHERE id=?", (task_id,))
     if not task:
         raise HTTPException(404, "unknown task")
+    from alfie.agent import context
     from alfie.engine import gate
 
-    verdict = gate.check(body.text, task["created"])
+    owner = dispatch.get_user(task["user_id"]) or {}
+    client = owner.get("client") or "carter"
     attempts = len(store.rows("SELECT id FROM audit WHERE action='gate_rejected' AND detail LIKE ?", (f'%"{task_id}"%',)))
+    certs, docs = await prove_and_build(body.verify, body.documents, client, owner.get("org_id") or _org_for(client))
+    failed = [{"kind": v.get("kind"), "inputs": v.get("inputs"), "outputs": v.get("outputs"), "log": c["log"]}
+              for v, c in zip(body.verify, certs) if not c["verified"]]
+    if failed and attempts < 2:
+        store.audit("gate", "gate_rejected", {"task": task_id, "failed_claims": [f["kind"] for f in failed]})
+        raise HTTPException(422, {"error": "a claim could not be proved", "failed_claims": failed, "how_to_fix": HOW_TO_FIX,
+                                  "attempts_left": 1 - attempts})
+    try:
+        extra = await asyncio.to_thread(context.client_certificate_ids, client)
+    except Exception:
+        extra = []
+    verdict = gate.check(body.text, task["created"], extra_ids=extra)
     if not verdict.ok and attempts < 2:
         store.audit("gate", "gate_rejected", {"task": task_id, "unproven": verdict.unproven})
-        raise HTTPException(422, {"error": "unproven figures", "unproven": verdict.unproven,
-                                  "how_to_fix": "Every £ figure must come from a verified certificate. For each figure listed, "
-                                                "POST /api/agent/verify with the calculation that produces it (or quote the endpoint "
-                                                "figure exactly), cite the certificate ids in the text, then POST the result again.",
+        raise HTTPException(422, {"error": "unproven figures", "unproven": verdict.unproven, "how_to_fix": HOW_TO_FIX,
                                   "attempts_left": 1 - attempts})
-    await dispatch.handle_task_result(task_id, body.text[:4000], [Link(**l) for l in body.links])
-    return {"ok": True, "gate": verdict.to_dict()}
+    links = [Link(**l) for l in body.links] + [Link(d["title"], d["share_url"]) for d in docs if d.get("share_url")]
+    await dispatch.handle_task_result(task_id, body.text[:4000], links)
+    return {"ok": True, "gate": verdict.to_dict(), "certificates": certs, "documents": docs}
 
 
 @router.get("/api/evidence")

@@ -399,3 +399,8 @@ def list_outbox(limit: int = Query(default=50, ge=1, le=500), channel: str = Que
 from alfie.api import demo_routes as _demo_routes  # noqa: E402
 
 router.include_router(_demo_routes.router)
+
+# Calling Alfie (phone webhook and the browser agent's tool) is served from this router too.
+from alfie.api import callin_routes as _callin_routes  # noqa: E402
+
+router.include_router(_callin_routes.router)

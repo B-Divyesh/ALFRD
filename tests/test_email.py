@@ -240,3 +240,44 @@ def test_resend_transport_builds_the_api_request(tmp_path, monkeypatch):
     body = json.loads(req.content)
     assert body["to"] == ["helen@example.org"] and body["subject"] == "Your tax answer" and "alfie@mail.example.org" in body["from"]
     assert base64.b64decode(body["attachments"][0]["content"]) == b"%PDF-1.4 test"
+
+
+def test_website_users_with_an_email_get_important_messages_by_email_too(tmp_path, monkeypatch):
+    import asyncio
+
+    import httpx
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://alfie.example")
+    monkeypatch.setenv("DRY_RUN", "")
+    from alfie import config
+
+    config.reload_settings()
+    from alfie.agent import onboarding
+    from alfie.channels import base
+    from alfie.core import store
+    from alfie.core.models import Link
+
+    onboarding.ensure_columns()
+    with store.db() as conn:
+        conn.execute("INSERT INTO orgs (id, name, created) VALUES ('o','K',0)")
+        conn.execute("INSERT INTO users (id, org_id, name, role, client, email, preferred_channel, created) "
+                     "VALUES ('u','o','Helen','client','carter','helen@example.org','web',0)")
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    monkeypatch.setenv("EMAIL_FROM", "alfie@mail.example.org")
+    sent = []
+    base.set_transport(httpx.MockTransport(lambda r: (sent.append(r), httpx.Response(200, json={"id": "em_1"}))[1]))
+    try:
+        asyncio.run(base.send("web", "u", "Give me a sec…"))  # a short chat reply: stays in the chat
+        assert sent == []
+        asyncio.run(base.send("web", "u", "Here is your workbook.", links=[Link("Workbook", "https://alfie.example/s/abc")]))
+    finally:
+        base.set_transport(None)
+    assert len(sent) == 1
+    import json
+
+    body = json.loads(sent[0].content)
+    assert body["to"] == ["helen@example.org"] and "Workbook: https://alfie.example/s/abc" in body["text"]
+    assert "Open your Alfie chat to reply or approve: https://alfie.example/app/chat.html?ukey=" in body["text"]
+    rows = store.rows("SELECT channel, ok, dry_run FROM outbox ORDER BY created")
+    assert [r["channel"] for r in rows] == ["web", "web", "email"]

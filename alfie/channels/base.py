@@ -122,6 +122,48 @@ def configured(channel: str) -> bool:
     return False
 
 
+def _user_for_copy(channel: str, to: str, text: str) -> dict | None:
+    """Who a message is for, so their inbox can get a copy. On a shared number the 'For Fiona (accountant):'
+    prefix says which persona it is; otherwise it is the client."""
+    try:
+        if channel == "web":
+            return store.one("SELECT id, role, email FROM users WHERE id=?", (to,))
+        addr = _bare(to)
+        rows = store.rows("SELECT id, role, email FROM users WHERE imessage=? OR whatsapp=? OR telegram_chat_id=? OR phone=? ORDER BY created",
+                          (addr, addr, addr, addr))
+    except Exception:
+        return None  # no email column yet
+    if not rows:
+        return None
+    for_accountant = text.lstrip().lower().startswith("for ") and "(accountant)" in text[:60].lower()
+    wanted = "accountant" if for_accountant else "client"
+    return next((r for r in rows if r["role"] == wanted), rows[0])
+
+
+async def _email_copy(channel: str, to: str, text: str, links: list, attachments: list, buttons: list, event_id: str) -> None:
+    """A person who gave an email also gets the things that matter in their inbox: anything with a
+    document, a video, a link, an approval or an alert. Short chat replies stay in the chat."""
+    if channel == "email" or not (links or attachments or buttons or event_id):
+        return
+    if force_dry_run() or not configured("email"):
+        return
+    user = _user_for_copy(channel, to, text)
+    email = (user or {}).get("email") or ""
+    if not email:
+        return
+    extra = ""
+    try:
+        from alfie.agent import onboarding
+
+        extra = f"\n\nOpen your Alfie chat to reply or approve: {onboarding.chat_url(user['id'])}"
+    except Exception:
+        pass
+    try:
+        await send("email", email, text + extra, links=links, attachments=attachments, event_id=event_id)
+    except Exception as e:  # a copy must never break the main message
+        log.warning("email copy failed: %s", e)
+
+
 async def send(
     channel: str,
     to: str,
@@ -153,6 +195,8 @@ async def send(
 
     if channel == "web" or force_dry_run() or not configured(channel):
         record(channel, to, body, payload, dry_run=True, ok=True, event_id=event_id)
+        if channel == "web":
+            await _email_copy(channel, to, text, links, attachments, buttons, event_id)
         return SendResult(ok=True, channel=channel, to=to, dry_run=True)
     held = live_send_blocked(channel, to)
     if held:
@@ -178,11 +222,13 @@ async def send(
             provider_id, extra = await imessage.send_live(to, body, attachments)
         payload["provider"] = extra
         record(channel, to, body, payload, dry_run=False, ok=True, provider_id=provider_id, event_id=event_id)
+        await _email_copy(channel, to, text, links, attachments, buttons, event_id)
         return SendResult(ok=True, channel=channel, to=to, provider_id=provider_id)
     except Exception as e:  # never raise to the caller
         err = f"{type(e).__name__}: {e}"
         log.warning("send via %s to %s failed: %s", channel, to, err)
         record(channel, to, body, payload, dry_run=False, ok=False, error=err[:1000], event_id=event_id)
+        await _email_copy(channel, to, text, links, attachments, buttons, event_id)  # the inbox still gets it
         return SendResult(ok=False, channel=channel, to=to, error=err)
 
 

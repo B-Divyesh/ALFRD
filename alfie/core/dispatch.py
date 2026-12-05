@@ -204,7 +204,7 @@ async def publish(event: Event, user_ids: list[str] | None = None) -> list[dict[
         attachments: list[Any] = []
         if route == "call":
             brief = CallBrief(
-                to_number=user.get("phone") or "",
+                to_number=user.get("phone") or ev.data.get("call_to", ""),
                 person_name=user["name"],
                 reason=ev.title,
                 details=ev.data.get("spoken_details", ev.body),
@@ -389,6 +389,14 @@ async def handle_task_result(task_id: str, text: str, links: list[Link] | None =
     from alfie.engine import gate
 
     verdict = gate.check(text, task["created"])
+    if not verdict.ok:  # amounts taken from the client's own proved figures need no citation
+        try:
+            from alfie.agent import context
+
+            extra = await asyncio.to_thread(context.client_certificate_ids, user.get("client") or "carter")
+            verdict = gate.check(text, task["created"], extra_ids=extra)
+        except Exception as e:
+            log.debug("no client certificates for the gate: %s", e)
     store.audit("gate", "checked", {"task": task_id, **verdict.to_dict()})
     if not verdict.ok:
         # An agent answer with an unproven figure never reaches the client: the accountant reviews it.

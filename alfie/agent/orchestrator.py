@@ -221,6 +221,11 @@ async def answer(user: dict[str, Any], msg: InboundMessage) -> str:
     handled = await demo.handle(user, msg)  # guided demo menu and its numbered options
     if handled is not None:
         return handled
+    from alfie.agent import understand
+
+    quick = await understand.respond(user, msg, "early")  # small talk, "I don't understand", clear why/what/when questions
+    if quick is not None:
+        return quick
     intent = detect_intent(text)
     store.audit(f"user:{user['id']}", "ask", {"intent": intent, "text": text[:500]})
     if client not in SUPPORTED and intent not in ("help", "open"):
@@ -273,12 +278,20 @@ async def answer(user: dict[str, Any], msg: InboundMessage) -> str:
             return await _reply(user, msg, f"Shared {latest[0]['name']} with {len(sent)} people in your organisation.")
     except LookupError as e:
         return await _reply(user, msg, str(e))
+    late = await understand.respond(user, msg, "late")  # any other question about something we have the facts for
+    if late is not None:
+        return late
     return await _open_ended(user, msg)
 
 
 HELP = ("I watch your records and tell you what matters: I'll call if something could cost a lot, message you for anything you "
         "should see or approve, and quietly handle the rest. Try: 'how much should I put aside for tax?', 'how's the quarter looking?', "
         "'what do you still need from me?', 'make me a spreadsheet', or ask anything - Devin will work on it.")
+
+
+def _urgent(msg: InboundMessage) -> bool:
+    """True when the request was phoned in: calls are the urgent lane."""
+    return (msg.raw or {}).get("priority") == "urgent"
 
 
 async def _advise(user: dict[str, Any], msg: InboundMessage) -> str:
@@ -297,13 +310,18 @@ async def _advise(user: dict[str, Any], msg: InboundMessage) -> str:
     accountant = _accountant_for(user) if user.get("role") == "client" and os.environ.get("ADVICE_REVIEW", "1") == "1" else None
     issues = await scan_client(client)  # anything Fiona must see first (calls her if critical)
     if accountant:
-        ev = Event(kind="advice", client=client, audience="accountant", severity=Severity.NORMAL,
+        # Phoned in, and the accountant is someone else on another phone: ring them so a yes sends it now.
+        ring = _urgent(msg) and bool(accountant.get("phone")) and accountant.get("phone") != user.get("phone")
+        ev = Event(kind="advice", client=client, audience="accountant", severity=Severity.CRITICAL if ring else Severity.NORMAL,
                    title=f"{user['name']} asked: how much to put aside for tax?",
                    body=f"Draft answer for {user['name']}:\n\n{body}", links=links, requires_confirmation=True,
                    proposed_action=f"Send this answer to {user['name']}.", certificate_ids=a.get("certificate_ids", []),
                    evidence=[], data={"dedupe_key": f"advice-{user['id']}-{int(time.time())}", "action": "send_client_message",
                                       "target_user_id": user["id"], "client_message": body,
                                       "client_links": [{"title": l.title, "url": l.url} for l in links]})
+        if ring:
+            ev.data["call_script"] = (f"Hi {accountant['name'].split()[0]}, it's Alfie. {user['name'].split()[0]} just phoned in asking "
+                                      "how much to put aside for tax. The answer is ready for your approval. Shall I send it?")
         await dispatch.publish(ev, [accountant["id"]])
         return await _reply(user, msg, f"Good question, {user['name'].split()[0]}. I've worked it out from your statements and Fiona is checking it now - "
                                        f"you'll get the answer here as soon as she approves it.")
@@ -404,7 +422,10 @@ async def _open_ended(user: dict[str, Any], msg: InboundMessage) -> str:
     with store.db() as conn:
         conn.execute("INSERT INTO tasks (id, created, user_id, kind, status, request, updated) VALUES (?,?,?,?,?,?,?)",
                      (task_id, store.now(), user["id"], "devin", "running", msg.text, store.now()))
-    prompt = devin_prompt.build_prompt(user, msg.text, user.get("client") or "carter", task_id)
+    request = msg.text
+    if _urgent(msg):
+        request = "URGENT - the person phoned this in; answer as fast as possible using the fast path. " + msg.text
+    prompt = devin_prompt.build_prompt(user, request, user.get("client") or "carter", task_id)
     started = await devin.start_task(task_id, user, prompt, title=f"Alfie: {msg.text[:60]}")
     if started.get("dry_run"):
         with store.db() as conn:
@@ -413,7 +434,14 @@ async def _open_ended(user: dict[str, Any], msg: InboundMessage) -> str:
     from alfie.agent import onboarding
 
     page = [Link("Follow it on your Alfie page", onboarding.chat_url(user["id"]))] if msg.channel != "web" else []
-    return await _reply(user, msg, "On it - give me a minute. I'll keep you posted here and send the answer with the evidence.", page)
+    from alfie.agent import understand
+
+    try:  # never a bare "give me a minute": lead with the closest facts we already have
+        context_line = await asyncio.to_thread(understand.quick_context, user, msg.text or "")
+    except Exception:
+        context_line = ""
+    lead = "I'm on it now" if _urgent(msg) else "Good question - I'm working out the full answer now"
+    return await _reply(user, msg, f"{lead} and will send it here shortly, with the evidence.\n\n{context_line}".strip(), page)
 
 
 # ----------------------------------------------------------------------------- proactive watching

@@ -114,12 +114,13 @@ async def handle(user: dict[str, Any], msg: InboundMessage) -> str | None:
     return None
 
 
-async def send_video(kind: str, user: dict[str, Any], msg: InboundMessage) -> str:
-    """Any explainer on demand: a quick acknowledgement now, the video and its spreadsheet as soon as they are ready."""
+async def send_video(kind: str, user: dict[str, Any], msg: InboundMessage, quiet: bool = False) -> str:
+    """Any explainer on demand: a quick acknowledgement now, the video and its spreadsheet as soon as they are ready.
+    quiet=True skips the acknowledgement (the caller has already replied)."""
     from alfie.media import explainers
 
     title = explainers.KINDS.get(kind, {}).get("title", "that")
-    reply = await _say(msg, f"Give me a sec - I'm making a short video: {title}…")
+    reply = f"Sending a short video: {title}." if quiet else await _say(msg, f"Give me a sec - I'm making a short video: {title}…")
     pending = background(_explainer(kind, 3 if kind == "chancellor_2027" else 1, user, msg))
     if pending is not None:
         await pending
