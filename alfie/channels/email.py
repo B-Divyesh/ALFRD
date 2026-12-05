@@ -66,9 +66,14 @@ def smtp_settings() -> dict[str, Any]:
     }
 
 
+def resend_key() -> str:
+    return os.environ.get("RESEND_API_KEY", "").strip()
+
+
 def configured() -> bool:
+    """Resend (RESEND_API_KEY + EMAIL_FROM on a verified domain) or plain SMTP."""
     s = smtp_settings()
-    return bool(s["host"] and s["user"] and s["password"])
+    return bool((resend_key() and s["from"]) or (s["host"] and s["user"] and s["password"]))
 
 
 def subject_from(text: str, limit: int = 90) -> str:
@@ -131,10 +136,31 @@ def _smtp_send(msg: EmailMessage) -> None:
         smtp.send_message(msg)
 
 
+async def _resend_send(msg: EmailMessage) -> str:
+    """Send through Resend's HTTP API (https://resend.com/docs/api-reference/emails/send-email)."""
+    import base64
+
+    from alfie.channels.base import http_client
+
+    payload: dict[str, Any] = {"from": str(msg["From"]), "to": [str(msg["To"])], "subject": str(msg["Subject"]),
+                               "text": msg.get_body(preferencelist=("plain",)).get_content()}
+    files = [{"filename": a.get_filename(), "content": base64.b64encode(a.get_payload(decode=True)).decode()}
+             for a in msg.iter_attachments()]
+    if files:
+        payload["attachments"] = files
+    async with http_client(60) as client:
+        r = await client.post("https://api.resend.com/emails", json=payload, headers={"Authorization": f"Bearer {resend_key()}"})
+    if r.status_code >= 300:
+        raise RuntimeError(f"resend {r.status_code}: {r.text[:200]}")
+    return str(r.json().get("id", ""))
+
+
 async def send_live(to: str, subject: str, body: str, attachments: list | None = None) -> tuple[str, dict[str, Any]]:
     msg, extra = build_message(to, subject, body, attachments)
+    if resend_key():
+        return await _resend_send(msg), {**extra, "via": "resend"}
     await asyncio.to_thread(_smtp_send, msg)
-    return str(msg["Message-ID"]), extra
+    return str(msg["Message-ID"]), {**extra, "via": "smtp"}
 
 
 # ----------------------------------------------------------------------------- inbound

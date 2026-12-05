@@ -206,3 +206,37 @@ def test_connect_and_patch_accept_email(env):
     assert c.post("/api/connect", json={"org_name": "K", "name": "X", "role": "accountant", "email": "not-an-email"}).status_code == 400
     p = c.patch(f"/api/users/{user['id']}", headers=AUTH, json={"email": "Fiona.K@keanekeith.test"})
     assert p.status_code == 200 and p.json()["email"] == "fiona.k@keanekeith.test"
+
+
+def test_resend_transport_builds_the_api_request(tmp_path, monkeypatch):
+    import asyncio
+    import base64
+    import json
+
+    import httpx
+
+    from alfie.channels import base, email as email_channel
+
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    monkeypatch.setenv("EMAIL_FROM", "alfie@mail.example.org")
+    monkeypatch.setenv("SMTP_HOST", "")
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"id": "em_123"})
+
+    base.set_transport(httpx.MockTransport(handler))
+    try:
+        pdf = tmp_path / "answer.pdf"
+        pdf.write_bytes(b"%PDF-1.4 test")
+        assert email_channel.configured()
+        pid, extra = asyncio.run(email_channel.send_live("helen@example.org", "", "Your tax answer\nPut aside the amount shown.", [pdf]))
+    finally:
+        base.set_transport(None)
+    assert pid == "em_123" and extra["via"] == "resend" and extra["attached"] == ["answer.pdf"]
+    req = seen[0]
+    assert str(req.url) == "https://api.resend.com/emails" and req.headers["authorization"] == "Bearer re_test"
+    body = json.loads(req.content)
+    assert body["to"] == ["helen@example.org"] and body["subject"] == "Your tax answer" and "alfie@mail.example.org" in body["from"]
+    assert base64.b64decode(body["attachments"][0]["content"]) == b"%PDF-1.4 test"
