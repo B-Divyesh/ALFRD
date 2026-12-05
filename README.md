@@ -149,6 +149,13 @@ opens `elevenlabs.io/app/talk-to?agent_id=…`:
 
 With a Twilio number, the same agent places real outbound calls (`proven/channels/voice.py`).
 
+## "File my quarterly update"
+
+Ask in a message and Alfie prepares the Making Tax Digital update end to end (`proven/engine/filing.py`): the Close
+figures, each proved in Lean, laid out in the shape HMRC's property API takes, plus the workbook behind every box.
+Fiona gives one approval. Alfie knows an update can't be sent before its period ends (5 January; due 7 February), so
+an approved filing is held as *ready to send* and refreshed when December's statement arrives.
+
 ## Voice in and out, and what works on a Twilio trial
 
 - **Voice notes in:** ElevenLabs Scribe (`proven/media/stt.py`) transcribes inbound voice notes, which are then handled
@@ -197,6 +204,7 @@ Details and the verified API shapes are in [docs/integrations.md](docs/integrati
   - Until keys are added, Telegram, WhatsApp, iMessage, the phone calls and Devin run in **dry-run**: the exact outbound requests are built and stored in the `outbox` table, but not sent. Tests check the request shapes against each provider's documented API with a mock transport.
   - "Wait for Fiona's YES on the call" relies on ElevenLabs data collection returning `decision`.
   - Only `carter` is wired end to end. Other clients answer "not wired up yet".
+  - Filing: preparing, proving and approving the quarterly update is real; **sending it to HMRC's API is not connected**, so an approved filing is marked ready to send.
 - **Known limits:**
   - The deposit check can't read the scanned tenancy summary (no OCR), and says so.
   - The projection assumes December to March look like November.

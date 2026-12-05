@@ -23,7 +23,7 @@ auth = [Depends(require_token)]
 
 CLIENTS = ("carter", "hughes", "larkhall", "marram-moth", "jordan-lee")
 ROLES = ("client", "accountant")
-CHANNELS = ("telegram", "whatsapp", "imessage")
+CHANNELS = ("telegram", "whatsapp", "imessage", "email")
 
 
 def _phone(value: str) -> str:
@@ -58,6 +58,7 @@ class ConnectBody(BaseModel):
     phone: str = ""
     whatsapp: str = ""
     imessage: str = ""
+    email: str = ""
     preferred_channel: str = "telegram"
     call_threshold_gbp: float | None = None
 
@@ -89,13 +90,19 @@ def connect(body: ConnectBody):
     code = _connect_code()
     user_id = store.new_id("usr")
     phone = _phone(body.phone)
+    email = body.email.strip().lower()
+    if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise HTTPException(400, "email doesn't look like an email address")
+    from proven.channels import email as email_channel
+
+    email_channel.ensure_column()
     with store.db() as conn:
         conn.execute(
-            "INSERT INTO users (id, org_id, name, role, client, phone, whatsapp, imessage, preferred_channel,"
-            " call_threshold_p, connect_code, created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO users (id, org_id, name, role, client, phone, whatsapp, imessage, email, preferred_channel,"
+            " call_threshold_p, connect_code, created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 user_id, org["id"], name, body.role, body.client, phone,
-                _phone(body.whatsapp) or "", _contact(body.imessage), body.preferred_channel,
+                _phone(body.whatsapp) or "", _contact(body.imessage), email, body.preferred_channel,
                 threshold_p, code, store.now(),
             ),
         )
@@ -129,6 +136,7 @@ class UserPatch(BaseModel):
     telegram_chat_id: str | None = None
     whatsapp: str | None = None
     imessage: str | None = None
+    email: str | None = None
     preferred_channel: str | None = None
     call_threshold_gbp: float | None = None
     subscribed_rules: bool | None = None
@@ -154,6 +162,11 @@ def patch_user(user_id: str, body: UserPatch):
             updates[key] = _phone(value)
         elif key == "imessage":
             updates[key] = _contact(value)
+        elif key == "email":
+            from proven.channels import email as email_channel
+
+            email_channel.ensure_column()
+            updates[key] = str(value).strip().lower()
         elif key == "subscribed_rules":
             updates[key] = 1 if value else 0
         else:

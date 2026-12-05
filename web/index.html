@@ -70,6 +70,11 @@
           <input id="imessage" type="text" placeholder="+44 7700 900318">
         </div>
         <div class="connector">
+          <h3>Email <span class="pref"><input type="radio" name="pref" value="email" aria-label="Prefer email"> preferred</span></h3>
+          <label for="email" class="small">Email address (optional)</label>
+          <input id="email" type="email" placeholder="helen@example.com" autocomplete="email">
+        </div>
+        <div class="connector">
           <h3>Phone for urgent calls</h3>
           <label for="phone" class="small">Mobile number</label>
           <input id="phone" type="tel" placeholder="+44 7700 900318" autocomplete="tel">
@@ -130,6 +135,7 @@
       phone: $("phone").value.trim(),
       whatsapp: $("whatsapp").value.trim(),
       imessage: $("imessage").value.trim(),
+      email: $("email").value.trim(),
       preferred_channel: form.querySelector("input[name=pref]:checked").value,
       call_threshold_gbp: $("threshold").value === "" ? null : Number($("threshold").value),
     };

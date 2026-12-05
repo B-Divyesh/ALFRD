@@ -23,7 +23,7 @@ from proven.core.models import CallBrief, Link, SendResult
 
 log = logging.getLogger("proven.channels")
 
-CHANNELS = ("telegram", "whatsapp", "imessage", "web")
+CHANNELS = ("telegram", "whatsapp", "imessage", "email", "web")
 
 # Tests swap this for httpx.MockTransport so no request leaves the machine.
 _transport: httpx.AsyncBaseTransport | None = None
@@ -105,6 +105,9 @@ def configured(channel: str) -> bool:
         return bool(s.twilio_account_sid and s.twilio_auth_token and s.twilio_whatsapp_from)
     if channel == "imessage":
         return bool(s.linq_api_key)
+    if channel == "email":  # SMTP settings are read from the environment (see proven/channels/email.py)
+        return bool(os.environ.get("SMTP_HOST", "").strip() and os.environ.get("SMTP_USER", "").strip()
+                    and os.environ.get("SMTP_PASSWORD", ""))
     if channel == "elevenlabs_call":
         return bool(s.elevenlabs_api_key and s.elevenlabs_agent_id and s.elevenlabs_phone_number_id)
     if channel == "twilio_call":
@@ -161,6 +164,10 @@ async def send(
             from proven.channels import whatsapp
 
             provider_id, extra = await whatsapp.send_live(to, body, attachments)
+        elif channel == "email":
+            from proven.channels import email as email_channel
+
+            provider_id, extra = await email_channel.send_live(to, email_channel.subject_from(text), body, attachments)
         else:  # imessage
             from proven.channels import imessage
 

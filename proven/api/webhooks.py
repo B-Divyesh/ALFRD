@@ -185,6 +185,28 @@ async def linq_webhook(request: Request):
     return {"ok": True}
 
 
+# ----------------------------------------------------------------------------- Email (n8n / Mailgun / SendGrid inbound hook)
+
+
+@router.post("/webhooks/email", dependencies=[Depends(require_token)])
+async def email_webhook(request: Request):
+    """Inbound email as JSON: {"from", "subject", "text", "attachments": [{"filename", "content_base64" | "url"}]}.
+    Authenticated with the API token (Authorization: Bearer ... or ?token=...). The reply goes back by email."""
+    from proven.channels import email as email_channel
+
+    try:
+        event = json.loads(await request.body() or b"{}")
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="invalid json")
+    parsed = email_channel.parse_inbound(event if isinstance(event, dict) else {})
+    if not parsed:
+        return {"ok": True, "ignored": "no sender address"}
+    sender, text, media, raw = parsed
+    email_channel.ensure_column()
+    await _run(request, dispatch.handle_inbound(InboundMessage("email", sender, text, media=media, raw=raw)))
+    return {"ok": True}
+
+
 # ----------------------------------------------------------------------------- ElevenLabs post-call
 
 

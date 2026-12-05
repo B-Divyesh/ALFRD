@@ -33,6 +33,7 @@ log = logging.getLogger("proven.agent")
 SUPPORTED = {"carter"}
 
 INTENTS: list[tuple[str, re.Pattern]] = [
+    ("file", re.compile(r"\b(file|filing|submit)\b.*\b(update|return|quarter\w*|mtd|hmrc|tax)\b|\bdo my (filing|return)\b", re.I)),
     ("share", re.compile(r"\b(share|send)\b.*\b(team|org|everyone|colleagues?)\b", re.I)),
     ("document", re.compile(r"\b(spreadsheet|excel|xlsx|workbook|deck|powerpoint|pptx|slides?|word|docx|pdf|report|document)\b", re.I)),
     ("advise", re.compile(r"(put|set) aside|how much .*tax|tax bill|owe .*tax|31(st)? jan|payment on account|tax pot", re.I)),
@@ -207,6 +208,8 @@ async def answer(user: dict[str, Any], msg: InboundMessage) -> str:
             return await _reply(user, msg, HELP)
         if intent == "advise":
             return await _advise(user, msg)
+        if intent == "file":
+            return await _file(user, msg)
         if intent == "close":
             c = await asyncio.to_thread(cached, "close", client)
             doc = await asyncio.to_thread(make_document, user, "close", "xlsx")
@@ -273,6 +276,46 @@ async def _advise(user: dict[str, Any], msg: InboundMessage) -> str:
         return await _reply(user, msg, f"Good question, {user['name'].split()[0]}. I've worked it out from your statements and Fiona is checking it now - "
                                        f"you'll get the answer here as soon as she approves it.")
     return await _reply(user, msg, body + f"\n{a['review']}", links)
+
+
+async def _file(user: dict[str, Any], msg: InboundMessage) -> str:
+    """'File my quarterly update': prepare it end to end; the accountant gives the one approval."""
+    from proven.engine import filing
+
+    client = user.get("client") or "carter"
+    await _reply(user, msg, "On it - preparing your quarterly update from your statements now…")
+    f = await asyncio.to_thread(filing.prepare, client, user["org_id"])
+    links = []
+    try:
+        doc = await asyncio.to_thread(make_document, user, "close", "xlsx")
+        links.append(Link("Workbook: every box and the lines behind it", doc["share_url"]))
+    except Exception as e:
+        log.warning("filing workbook failed: %s", e)
+    figures = (f"rent {fmt_p(f['income_p'])}, expenses {fmt_p(f['expenses_p'])}, profit {fmt_p(f['profit_p'])}, "
+               f"mortgage interest {fmt_p(f['finance_costs_p'])}")
+    when = (f"It can't be sent before the period ends on {f['period_to']:%-d %B}; it's due by {f['due']:%-d %B %Y}, "
+            "and I'll refresh it when December's statement arrives.")
+    approver = _accountant_for(user) or user
+    ev = Event(kind="close", client=client, audience="accountant", severity=Severity.NORMAL,
+               title=f"Quarterly update ready for your approval - {user['name'] if approver is not user else client}",
+               body=(f"Making Tax Digital update, {f['period_from']:%-d %B} to {f['period_to']:%-d %B} (figures to 30 November): {figures}. "
+                     f"{f['proved']}/{f['claims']} figures proved in Lean. {len(f['flags'])} item(s) left out or flagged. {when}"),
+               links=links, requires_confirmation=True, proposed_action="Approve it so it is ready to send to HMRC when the period ends.",
+               certificate_ids=f["certificate_ids"],
+               data={"action": "approve_filing", "filing_id": f["id"], "dedupe_key": f"filing-{f['id']}"})
+    await dispatch.publish(ev, [approver["id"]])
+    who = "Fiona just needs to approve it" if approver is not user else "It just needs your approval (sent separately)"
+    return await _reply(user, msg, f"Your quarterly update for HMRC is prepared: {figures}. {f['proved']}/{f['claims']} figures proved in Lean. "
+                                   f"{who}. {when}", links)
+
+
+def action_approve_filing(payload: dict[str, Any]) -> str:
+    from proven.engine import filing
+
+    return filing.approve(payload.get("filing_id", ""))
+
+
+dispatch.register_action("approve_filing", action_approve_filing)
 
 
 async def _open_ended(user: dict[str, Any], msg: InboundMessage) -> str:

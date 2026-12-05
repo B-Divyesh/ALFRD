@@ -56,6 +56,11 @@ def users_at_address(channel: str, sender: str) -> list[dict[str, Any]]:
         return store.rows("SELECT * FROM users WHERE imessage=? OR phone=?" + order, (bare, bare))
     if channel in ("voice", "web"):
         return store.rows("SELECT * FROM users WHERE phone=? OR id=?" + order, (bare, sender))
+    if channel == "email":
+        from proven.channels import email as email_channel
+
+        email_channel.ensure_column()
+        return store.rows("SELECT * FROM users WHERE email<>'' AND lower(email)=lower(?)" + order, (sender,))
     return []
 
 
@@ -89,8 +94,8 @@ def users_for(client: str = "", audience: str = "", subscribed_rules: bool = Fal
 
 def address_for(user: dict[str, Any], channel: str | None = None) -> tuple[str, str]:
     """(channel, address) to message this user on; falls back across channels."""
-    order = [channel or user.get("preferred_channel") or "telegram", "telegram", "whatsapp", "imessage"]
-    fields = {"telegram": "telegram_chat_id", "whatsapp": "whatsapp", "imessage": "imessage"}
+    order = [channel or user.get("preferred_channel") or "telegram", "telegram", "whatsapp", "imessage", "email"]
+    fields = {"telegram": "telegram_chat_id", "whatsapp": "whatsapp", "imessage": "imessage", "email": "email"}
     for ch in order:
         addr = user.get(fields.get(ch, ""), "")
         if addr:

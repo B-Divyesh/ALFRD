@@ -464,7 +464,7 @@ def approve_screen(t, tap_at):
     P.paste(scr, cd, 22 - m, card_y - m)
     d.text((48, card_y + 40), "Quarterly update", font=P.font("semi", 32), fill=INK + (255,))
     d.text((48, card_y + 90), "Prepared and checked.", font=P.font("reg", 24), fill=SOFT_INK + (255,))
-    d.text((48, card_y + 124), "Ready to send to HMRC.", font=P.font("reg", 24), fill=SOFT_INK + (255,))
+    d.text((48, card_y + 124), "Ready for your approval.", font=P.font("reg", 24), fill=SOFT_INK + (255,))
     done = t >= tap_at + 0.25
     bx, by, bw, bh = 48, card_y + 220, SW - 96, 84
     k, btn, _ = P.rrect_sprite(bw, bh, 42, GREEN if done else ACCENT)
@@ -493,8 +493,8 @@ def approve_screen(t, tap_at):
 
 def beat_a(t):
     c = P.bg_light(t, W / 2, H / 2, 60)
-    line(c, "It's 2048.", W / 2, 470, t, 0.3, 2.3, 120, ACCENT, face="semi")
-    line(c, "Keane & Keith look after 600 clients.", W / 2, 490, t, 2.7, 5.5, 72, INK, ("600", "clients"))
+    line(c, "Alfie lets you live in the future.", W / 2, 490, t, 0.3, 2.8, 76, INK, ("Alfie",))
+    line(c, "Your accountant's agents work overnight.", W / 2, 490, t, 3.1, 5.5, 68, INK, ("overnight.",))
     return c
 
 
@@ -504,8 +504,7 @@ C_MSGS = [(0.8, "out", "How much should I put aside for tax?"), (1.6, "typing", 
 
 def beat_b(t):
     c = P.bg_light(t, 1300, 560, 70)
-    line(c, "Their clients don't log in.", TEXT_CX, 500, t, 0.2, 2.5, 62)
-    line(c, "They just text.", TEXT_CX, 500, t, 2.8, 5.2, 72, INK, ("text.",))
+    line(c, "And you just text.", TEXT_CX, 500, t, 0.2, 5.2, 72, INK, ("text.",))
     p = prog(t, 0.9, 2.4)
     e = back_out(p, 1.2)
     extra = (lerp(500, 0, e), lerp(700, 0, e), lerp(-38, 0, e), lerp(30, 0, e), lerp(-14, 0, e), 1.0)
@@ -521,8 +520,8 @@ def beat_c(t):
     return c
 
 
-NODES = [("Twilio", "carries the messages and calls"), ("Devin", "does the work"),
-         ("Lean", "checks every number"), ("ElevenLabs", "gives it a voice")]
+NODES = [("Twilio", "carries messages and calls"), ("Devin", "does the work"),
+         ("Lean", "proves every number"), ("ElevenLabs", "gives it a voice")]
 NODE_X = [220, 560, 900, 1240]
 NODE_Y, NODE_D = 590, 190
 ARR = [3.0, 4.5, 6.0, 7.5]      # when each node lights up
@@ -544,6 +543,7 @@ def beat_w(t):
     c = P.bg_light(t, 1300, 560, 70)
     line(c, "Behind every message,", WF_CX, 190, t, 0.2, 9.0, 64)
     line(c, "a team at work.", WF_CX, 284, t, 0.9, 9.05, 64, INK, ("team",))
+    line(c, "Nothing reaches you unproven.", WF_CX, 880, t, 6.6, 9.0, 46, INK, ("unproven.",))
     out = 1 - ease_out(prog(t, 9.0, 9.5))
     x0, x1 = NODE_X[0], NODE_X[-1]
     lp = ease_in_out(prog(t, 1.6, 2.6))
@@ -623,7 +623,7 @@ def beat_pill(t):
 
 def beat_f(t):
     c = P.bg_light(t, 1300, 560, 70)
-    line(c, "Coming next: it files for you.", TEXT_CX, 500, t, 0.2, 3.4, 58, INK, ("files",))
+    line(c, "It prepares your filing.", TEXT_CX, 500, t, 0.2, 3.4, 64, INK, ("prepares",))
     line(c, "You just approve.", TEXT_CX, 500, t, 3.7, 7.1, 72, INK, ("approve.",))
     tap = 4.6
     draw_phone(c, approve_screen(t, tap), B["f"] + t, extra=buzz(t, [tap + 0.25], 6))
