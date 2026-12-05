@@ -27,9 +27,20 @@ def base_url() -> str:
     return config.settings.linq_base_url or DEFAULT_BASE
 
 
-async def send_live(to: str, body: str) -> tuple[str, dict[str, Any]]:
+async def send_live(to: str, body: str, attachments: list | None = None) -> tuple[str, dict[str, Any]]:
+    """Text plus native media parts (video, voice note, PDF, Excel...) by public URL; Linq infers the type.
+    Without a public base URL the share links are appended to the text instead."""
+    from proven.channels import whatsapp
+
     s = config.settings
-    payload: dict[str, Any] = {"to": [to], "message": {"parts": [{"type": "text", "value": body}]}}
+    parts: list[dict[str, Any]] = [{"type": "text", "value": body}]
+    for item in attachments or []:
+        url, caption = whatsapp.media_url_for(item)
+        if whatsapp.is_public():
+            parts.append({"type": "media", "url": url})
+        else:
+            parts[0]["value"] += f"\n{caption.capitalize()}: {url}"
+    payload: dict[str, Any] = {"to": [to], "message": {"parts": parts}}
     if s.linq_from_number:
         payload["from"] = s.linq_from_number
     async with http_client() as client:

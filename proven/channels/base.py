@@ -161,7 +161,7 @@ async def send(
         else:  # imessage
             from proven.channels import imessage
 
-            provider_id, extra = await imessage.send_live(to, body)
+            provider_id, extra = await imessage.send_live(to, body, attachments)
         payload["provider"] = extra
         record(channel, to, body, payload, dry_run=False, ok=True, provider_id=provider_id, event_id=event_id)
         return SendResult(ok=True, channel=channel, to=to, provider_id=provider_id)

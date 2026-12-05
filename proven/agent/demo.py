@@ -101,7 +101,7 @@ async def handle(user: dict[str, Any], msg: InboundMessage) -> str | None:
     """Return a reply if the demo handled the message, else None."""
     text = (msg.text or "").strip()
     word = re.sub(r"[^a-z]", "", text.lower())
-    if word in TRIGGERS and len(text) <= 12:
+    if (word in TRIGGERS and len(text) <= 12) or text.lower().startswith("join "):  # the sandbox join opens the menu
         set_state(user["id"], menu_at=store.now(), awaiting="")
         return await _say(msg, MENU.format(first=(user.get("name") or "there").split()[0]))
     m = re.fullmatch(r"\s*([1-7])\s*[.)]?\s*", text)
