@@ -42,18 +42,36 @@ def get_user(user_id: str) -> dict[str, Any] | None:
     return store.one("SELECT * FROM users WHERE id=?", (user_id,))
 
 
-def find_user_by_address(channel: str, sender: str) -> dict[str, Any] | None:
+def users_at_address(channel: str, sender: str) -> list[dict[str, Any]]:
+    """Every user reachable at this address (one phone can be several personas, e.g. Helen and Fiona
+    in a demo). Clients first, then by creation."""
     sender = (sender or "").strip()
     bare = sender.replace("whatsapp:", "")
+    order = " ORDER BY (role='client') DESC, created"
     if channel == "telegram":
-        return store.one("SELECT * FROM users WHERE telegram_chat_id=?", (sender,))
+        return store.rows("SELECT * FROM users WHERE telegram_chat_id=?" + order, (sender,))
     if channel == "whatsapp":
-        return store.one("SELECT * FROM users WHERE whatsapp=? OR phone=?", (bare, bare))
+        return store.rows("SELECT * FROM users WHERE whatsapp=? OR phone=?" + order, (bare, bare))
     if channel == "imessage":
-        return store.one("SELECT * FROM users WHERE imessage=? OR phone=?", (bare, bare))
+        return store.rows("SELECT * FROM users WHERE imessage=? OR phone=?" + order, (bare, bare))
     if channel in ("voice", "web"):
-        return store.one("SELECT * FROM users WHERE phone=? OR id=?", (bare, sender))
-    return None
+        return store.rows("SELECT * FROM users WHERE phone=? OR id=?" + order, (bare, sender))
+    return []
+
+
+def find_user_by_address(channel: str, sender: str) -> dict[str, Any] | None:
+    """Plain messages come from the client persona at a shared address (else the first user)."""
+    found = users_at_address(channel, sender)
+    return found[0] if found else None
+
+
+def persona_prefix(user: dict[str, Any], channel: str, addr: str) -> str:
+    """'For Fiona (accountant):' when this address is shared and the recipient isn't the client."""
+    if user.get("role") == "client" or channel == "web":
+        return ""
+    if len(users_at_address(channel, addr)) < 2:
+        return ""
+    return f"For {(user.get('name') or 'you').split()[0]} ({user.get('role')}):\n"
 
 
 def users_for(client: str = "", audience: str = "", subscribed_rules: bool = False) -> list[dict[str, Any]]:
@@ -174,9 +192,11 @@ async def publish(event: Event, user_ids: list[str] | None = None) -> list[dict[
             results.append(entry)
             continue
         text, links, buttons = _compose(ev, task_id)
-        if route == "call" and user.get("phone"):
+        ch, addr = address_for(user)
+        attachments: list[Any] = []
+        if route == "call":
             brief = CallBrief(
-                to_number=user["phone"],
+                to_number=user.get("phone") or "",
                 person_name=user["name"],
                 reason=ev.title,
                 details=ev.data.get("spoken_details", ev.body),
@@ -184,12 +204,36 @@ async def publish(event: Event, user_ids: list[str] | None = None) -> list[dict[
                 amount_p=ev.exposure_p,
                 event_id=event_id,
             )
-            entry["call"] = (await channels.place_call(brief)).__dict__
-        ch, addr = address_for(user)
-        entry["message"] = (await channels.send(ch, addr, text, links=links, buttons=buttons, event_id=event_id)).__dict__
+            call = await channels.place_call(brief) if brief.to_number else None
+            if call is not None:
+                entry["call"] = call.__dict__
+            if call is None or call.dry_run or not call.ok:
+                note = await _voice_note(brief, ch)  # no voice line: say it in a WhatsApp voice note instead
+                if note:
+                    attachments.append(note)
+                    entry["voice_note"] = str(note)
+        text = persona_prefix(user, ch, addr) + text
+        entry["message"] = (await channels.send(ch, addr, text, links=links, buttons=buttons, attachments=attachments,
+                                                event_id=event_id)).__dict__
         _set_event_status(event_id, "notified")
         results.append(entry)
     return results
+
+
+async def _voice_note(brief: CallBrief, channel: str) -> Any:
+    """ElevenLabs voice note of the call script, for chats that can carry audio. None if unavailable."""
+    from proven.channels import base as channels
+
+    if channel != "whatsapp" or channels.force_dry_run() or not channels.configured("whatsapp"):
+        return None
+    try:
+        from proven.channels import voice
+        from proven.media import tts
+
+        return await asyncio.to_thread(tts.voice_note, voice.call_script(brief))
+    except Exception as e:
+        log.warning("voice note unavailable: %s", e)
+        return None
 
 
 def _set_event_status(event_id: str, status: str) -> None:
@@ -237,9 +281,11 @@ def _finish_task(task_id: str, status: str, result: str) -> None:
         conn.execute("UPDATE tasks SET status=?, result=?, updated=? WHERE id=?", (status, result, store.now(), task_id))
 
 
-def _task_for_code(user_id: str, code: str | None) -> dict[str, Any] | None:
+def _task_for_code(user_id: str | list[str], code: str | None) -> dict[str, Any] | None:
+    ids = [user_id] if isinstance(user_id, str) else list(user_id)
+    q = ",".join("?" * len(ids))
     pending = store.rows(
-        "SELECT * FROM tasks WHERE user_id=? AND status='awaiting_confirmation' ORDER BY created DESC", (user_id,)
+        f"SELECT * FROM tasks WHERE user_id IN ({q}) AND status='awaiting_confirmation' ORDER BY created DESC", tuple(ids)
     )
     if code:
         pending = [t for t in pending if short_code(t["id"]) == code.upper()]
@@ -250,11 +296,16 @@ async def handle_inbound(msg: InboundMessage) -> str:
     """Every channel calls this. Returns the reply text it also sent back."""
     from proven.channels import base as channels
 
-    user = find_user_by_address(msg.channel, msg.sender)
+    from proven.agent import intake
+
+    personas = users_at_address(msg.channel, msg.sender)
+    user = personas[0] if personas else None
+    safe_text = intake.redact(msg.text or "")
+    safe_raw = {k: (intake.redact(v) if isinstance(v, str) else v) for k, v in (msg.raw or {}).items()}
     with store.db() as conn:
         conn.execute(
             "INSERT INTO inbox (id, created, channel, sender, text, user_id, payload) VALUES (?,?,?,?,?,?,?)",
-            (store.new_id("in"), store.now(), msg.channel, msg.sender, msg.text, user["id"] if user else "", store.dumps(msg.raw)),
+            (store.new_id("in"), store.now(), msg.channel, msg.sender, safe_text, user["id"] if user else "", store.dumps(safe_raw)),
         )
     if not user:
         reply = (
@@ -269,15 +320,32 @@ async def handle_inbound(msg: InboundMessage) -> str:
     if text.lower().startswith(("/start", "start ")) and msg.channel == "telegram":
         return ""  # handled by the connect flow in the telegram webhook
 
+    async def say(reply: str) -> str:
+        if msg.channel != "web" and reply:
+            await channels.send(msg.channel, msg.sender, reply)
+        return reply
+
     m = _YESNO.match(text)
     if m:
-        task = _task_for_code(user["id"], m.group(2))
+        task = _task_for_code([p["id"] for p in personas], m.group(2))
         if task:
-            reply = await handle_confirmation(task["id"], m.group(1).lower() in ("yes", "y", "confirm"), via=msg.channel)
-            if msg.channel != "web":
-                ch, addr = msg.channel, msg.sender
-                await channels.send(ch, addr, reply)
-            return reply
+            return await say(await handle_confirmation(task["id"], m.group(1).lower() in ("yes", "y", "confirm"), via=msg.channel))
+
+    creds_reply = await intake.handle_credentials(user, msg.sender, text)
+    if creds_reply:
+        return await say(creds_reply)
+
+    if msg.media:
+        from proven.agent import demo
+
+        demo.set_state(user["id"], awaiting="")
+        await say("Got it - filing and reading your document now…")
+        return await say(await intake.handle_upload(user, msg.media, msg.raw or {}))
+
+    req = intake.open_request([p["id"] for p in personas])
+    if req and text and not re.fullmatch(r"\s*[1-7]\s*", text) and not text.startswith("/") \
+            and text.lower() not in ("menu", "hi", "hello", "demo", "help", "start"):
+        return await say(intake.answer_request(req, text))
 
     from proven.agent import orchestrator  # agent layer decides how to answer
 

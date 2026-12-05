@@ -297,6 +297,24 @@ async def voice_record_decision(request: Request):
 # ----------------------------------------------------------------------------- Twilio voice fallback
 
 
+@router.post("/api/voice/tools/request_info", dependencies=[Depends(require_token)])
+async def voice_request_info(request: Request):
+    """Mid-call: the voice agent asks for something (a link, a username, an email) and the person
+    types it on WhatsApp. Body: {event_id?, user_id?, field, prompt?}."""
+    from proven.agent import intake
+
+    body = await request.json()
+    user = dispatch.get_user(body.get("user_id", "")) if body.get("user_id") else None
+    if not user and body.get("event_id"):
+        ev = store.one("SELECT user_id FROM events WHERE id=?", (body["event_id"],))
+        user = dispatch.get_user(ev["user_id"]) if ev else None
+    if not user or not body.get("field"):
+        raise HTTPException(status_code=400, detail="need field and a user_id or event_id")
+    rid = await intake.ask_for(user, str(body["field"])[:120], str(body.get("prompt", ""))[:500], body.get("event_id", ""))
+    return {"ok": True, "request_id": rid,
+            "say": f"I've just sent you a WhatsApp message - paste the {body['field']} there and I'll pick it up."}
+
+
 @router.post("/webhooks/twilio/voice-gather")
 async def twilio_voice_gather(request: Request, event_id: str = Query(default="")):
     params = await _form_dict(request)

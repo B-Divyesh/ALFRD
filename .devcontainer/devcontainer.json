@@ -1,0 +1,10 @@
+{
+  "name": "Proven (ALFRD)",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "features": {
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "postCreateCommand": "bash scripts/codespace_up.sh --install-only",
+  "forwardPorts": [8000],
+  "portsAttributes": { "8000": { "label": "Proven API + dashboard", "onAutoForward": "notify" } }
+}

@@ -272,10 +272,17 @@ def load(pack: Path | None = None, include_this_week: bool = True) -> CarterBook
     bank: list[BankStatement] = []
     mortgages: list[MortgagePayment] = []
     seen: list[str] = []
+    hashes: set[str] = set()
     for folder in folders:
         if not folder.exists():
             continue
         for pdf in sorted(folder.rglob("*.pdf")):
+            import hashlib
+
+            digest = hashlib.sha256(pdf.read_bytes()).hexdigest()
+            if digest in hashes:  # the same file again (e.g. re-uploaded): never count it twice
+                continue
+            hashes.add(digest)
             seen.append(rel(pack, pdf))
             st = parse_agent_statement(pack, pdf)
             if st:

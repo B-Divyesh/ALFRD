@@ -193,6 +193,11 @@ def _accountant_for(user: dict[str, Any]) -> dict[str, Any] | None:
 async def answer(user: dict[str, Any], msg: InboundMessage) -> str:
     text = msg.text or ""
     client = user.get("client") or "carter"
+    from proven.agent import demo
+
+    handled = await demo.handle(user, msg)  # guided demo menu and its numbered options
+    if handled is not None:
+        return handled
     intent = detect_intent(text)
     store.audit(f"user:{user['id']}", "ask", {"intent": intent, "text": text[:500]})
     if client not in SUPPORTED and intent not in ("help", "open"):

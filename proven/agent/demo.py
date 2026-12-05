@@ -1,0 +1,259 @@
+"""The guided WhatsApp demo: a short menu of scenarios built on Helen Carter's real
+Keane & Keith files, so anyone can try the product in a few taps.
+
+Slow options acknowledge at once ("Give me a sec…") and finish in the background.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import re
+from typing import Any, Awaitable
+
+from proven.core import store
+from proven.core.models import InboundMessage, Link
+
+log = logging.getLogger("proven.demo")
+
+store.register_schema("""
+CREATE TABLE IF NOT EXISTS demo_state (
+  user_id TEXT PRIMARY KEY, menu_at REAL, awaiting TEXT DEFAULT '', updated REAL
+);
+""")
+
+TRIGGERS = {"hi", "hello", "hey", "demo", "menu", "start", "help", "options", "hiya"}
+MENU_TTL_S = 30 * 60
+
+MENU = (
+    "Hi {first}! I'm your Keane & Keith assistant. I've read your statements, bank and invoices. "
+    "Pick something to try (reply with the number):\n\n"
+    "1 Where did October's money go? (short video + Excel)\n"
+    "2 How much should I put aside for tax?\n"
+    "3 What do the April 2027 tax changes mean for me? (video + before/after Excel)\n"
+    "4 Hollybush's late November statement just arrived - check it\n"
+    "5 Is anything wrong in my books?\n"
+    "6 Send me a document (PDF) to file\n"
+    "7 Connect a document folder (SharePoint / Drive link)\n\n"
+    "Or just ask me anything."
+)
+
+NEXT = {
+    1: "Next: reply 3 for the April 2027 changes, 5 to check your books, or menu.",
+    2: "Next: reply 1 to see where October's money went, or menu.",
+    3: "Next: reply 2 for how much to put aside, or menu.",
+    4: "Next: reply 5 to check your books, or menu.",
+    5: "Next: reply 2 for how much to put aside, or menu.",
+}
+
+_tasks: set[asyncio.Task] = set()
+
+
+def _state(user_id: str) -> dict[str, Any]:
+    from proven.agent import intake
+
+    intake.ensure_tables()
+    return store.one("SELECT * FROM demo_state WHERE user_id=?", (user_id,)) or {}
+
+
+def set_state(user_id: str, **fields: Any) -> None:
+    from proven.agent import intake
+
+    intake.ensure_tables()
+    cur = _state(user_id)
+    row = {"menu_at": cur.get("menu_at"), "awaiting": cur.get("awaiting", ""), **fields}
+    with store.db() as conn:
+        conn.execute("INSERT INTO demo_state (user_id, menu_at, awaiting, updated) VALUES (?,?,?,?) "
+                     "ON CONFLICT(user_id) DO UPDATE SET menu_at=excluded.menu_at, awaiting=excluded.awaiting, updated=excluded.updated",
+                     (user_id, row["menu_at"], row["awaiting"], store.now()))
+
+
+def awaiting(user_id: str) -> str:
+    return _state(user_id).get("awaiting") or ""
+
+
+def background(coro: Awaitable[Any]) -> None:
+    """Run slow work after the acknowledgement. PROVEN_SYNC_BACKGROUND=1 (tests) awaits it inline."""
+    if os.environ.get("PROVEN_SYNC_BACKGROUND") == "1":
+        return coro  # type: ignore[return-value]  # caller awaits
+
+    async def guarded():
+        try:
+            await coro
+        except Exception:
+            log.exception("demo background work failed")
+
+    t = asyncio.get_running_loop().create_task(guarded())
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
+    return None
+
+
+async def _say(msg: InboundMessage, text: str, links: list[Link] | None = None, attachments: list | None = None) -> str:
+    from proven.channels import base as channels
+
+    if msg.channel != "web":
+        await channels.send(msg.channel, msg.sender, text, links=links or [], attachments=attachments or [])
+    return text + ("\n" + "\n".join(f"{l.title}: {l.url}" for l in links) if links else "")
+
+
+async def handle(user: dict[str, Any], msg: InboundMessage) -> str | None:
+    """Return a reply if the demo handled the message, else None."""
+    text = (msg.text or "").strip()
+    word = re.sub(r"[^a-z]", "", text.lower())
+    if word in TRIGGERS and len(text) <= 12:
+        set_state(user["id"], menu_at=store.now(), awaiting="")
+        return await _say(msg, MENU.format(first=(user.get("name") or "there").split()[0]))
+    m = re.fullmatch(r"\s*([1-7])\s*[.)]?\s*", text)
+    st = _state(user["id"])
+    if m and st.get("menu_at") and store.now() - float(st["menu_at"]) < MENU_TTL_S:
+        set_state(user["id"], menu_at=store.now())
+        return await run_option(int(m.group(1)), user, msg)
+    return None
+
+
+async def run_option(n: int, user: dict[str, Any], msg: InboundMessage) -> str:
+    from proven.agent import orchestrator
+
+    if n in (1, 3):
+        kind = "october_payout" if n == 1 else "chancellor_2027"
+        ack = ("Give me a sec - I'm putting together a short video that walks through where October's money went…"
+               if n == 1 else "Give me a sec - I'm making a short video on the April 2027 changes and how they hit your flats…")
+        reply = await _say(msg, ack)
+        pending = background(_explainer(kind, n, user, msg))
+        if pending is not None:
+            await pending
+        return reply
+    if n == 2:
+        return await orchestrator._advise(user, msg)
+    if n == 4:
+        reply = await _say(msg, "Checking the new statement against your bank - one moment…")
+        pending = background(_late_statement(user, msg))
+        if pending is not None:
+            await pending
+        return reply
+    if n == 5:
+        return await _issues(user, msg)
+    if n == 6:
+        set_state(user["id"], awaiting="upload")
+        return await _say(msg, "Send me a PDF - an agent statement, invoice or bank statement - as a WhatsApp attachment. "
+                               "I'll file it, read it, and check it against your books.")
+    from proven.agent import intake
+
+    await intake.ask_for(user, "SharePoint or Drive folder link",
+                         "Can you paste the SharePoint or Google Drive link to the folder where you keep statements? "
+                         "I'll save it and pull new documents from there.")
+    return "Asked for the folder link."
+
+
+async def _explainer(kind: str, n: int, user: dict[str, Any], msg: InboundMessage) -> None:
+    try:
+        from proven.media import explainers
+
+        r = await asyncio.to_thread(explainers.build, kind, user, user.get("org_id", "media"))
+        att = [r.get("video_url") or r.get("video_path")]
+        links = [Link("Before/after spreadsheet" if n == 3 else "Spreadsheet with every line", r["excel_url"])] if r.get("excel_url") else []
+        if r.get("video_url"):
+            links.insert(0, Link("Watch the video", r["video_url"]))
+        summary = r.get("summary") or _summary_from(r)
+        proofs = r.get("proofs") or {}
+        if proofs.get("total"):
+            summary += f"\nEvery figure proved in Lean ({proofs.get('verified', 0)}/{proofs['total']})."
+        await _say(msg, f"{summary}\n\n{NEXT[n]}", links=links, attachments=[a for a in att if a])
+    except Exception as e:
+        log.warning("explainer %s failed, falling back to text: %s", kind, e)
+        await _say(msg, (await asyncio.to_thread(_text_fallback, kind, user)) + f"\n\n{NEXT[n]}")
+
+
+def _summary_from(r: dict[str, Any]) -> str:
+    """A WhatsApp-sized summary built from the explainer's own (Lean-checked) scenes."""
+    from proven.engine.pdftext import fmt_p
+
+    lines = [r.get("title", "Your explainer")]
+    for sc in r.get("scenes") or []:
+        if sc.get("type") == "waterfall":
+            for st in sc.get("steps", []):
+                amt = st.get("amount_p")
+                if amt is None:
+                    continue
+                sign = "-" if st.get("kind") == "minus" else ("+" if st.get("kind") in ("plus", "flag") else "")
+                flag = " (deposit - not yours to keep)" if st.get("kind") == "flag" else ""
+                lines.append(f"{'= ' if st.get('kind') == 'end' else ''}{st.get('label')}: {sign}{fmt_p(abs(int(amt)))}{flag}")
+        elif sc.get("type") == "compare" and sc.get("unit") == "£":
+            for row in sc.get("rows", []):
+                lines.append(f"{row.get('label')}: {fmt_p(int(row['before']))} -> {fmt_p(int(row['after']))}")
+    if len(lines) == 1:
+        import re as _re
+
+        lines.append(" ".join(_re.split(r"(?<=[.!?])\s+", (r.get("script") or "").strip())[:3]))
+    return "\n".join(lines)[:900]
+
+
+def _text_fallback(kind: str, user: dict[str, Any]) -> str:
+    from proven.agent import orchestrator
+    from proven.engine.pdftext import fmt_p
+
+    if kind == "october_payout":
+        c = orchestrator.cached("close", "carter")
+        rec = next((r for r in c["reconciliations"] if r["statement"].startswith("HBL-2026-10")), None)
+        if not rec:
+            return "I couldn't find October's statement."
+        rows = [f"{l['flat']}: {l['text'][:48]} {fmt_p(l['amount_p'])}" for l in rec["lines"]]
+        return ("Where October's money went (Hollybush statement HBL-2026-10-27CR):\n" + "\n".join(rows)
+                + f"\n= {fmt_p(rec['remitted_p'])} paid into your bank on 26 Oct (matches the bank line; proved in Lean). "
+                  "Note the £2,480.77 'tenant funds' is Marcus's deposit - it isn't yours to spend.")
+    from proven.rules import uk_tax
+
+    a = orchestrator.cached("advise", "carter")
+    pr = a["projection"]
+    now = uk_tax.property_tax("2026-27", pr["salary_p"], pr["profit_p"], pr["finance_costs_p"])
+    nxt = uk_tax.property_tax("2027-28", pr["salary_p"], pr["profit_p"], pr["finance_costs_p"])
+    return (f"From 6 April 2027 tax on rental profit goes up 2p in the pound (20/40/45% becomes 22/42/47%) and the mortgage "
+            f"interest credit rises from 20% to 22%. On this year's figures your tax on the flats would go from "
+            f"{fmt_p(now.extra_tax_p)} to {fmt_p(nxt.extra_tax_p)} - {fmt_p(nxt.extra_tax_p - now.extra_tax_p)} more a year.")
+
+
+async def _late_statement(user: dict[str, Any], msg: InboundMessage) -> None:
+    from proven.agent import orchestrator
+    from proven.engine.pdftext import fmt_p
+
+    before = await asyncio.to_thread(orchestrator.cached, "close", "carter", include_this_week=False)
+    after = await asyncio.to_thread(orchestrator.cached, "close", "carter")
+    nov = next((r for r in after["reconciliations"] if r["statement"].startswith("HBL-2026-11")), None)
+    missing = [f for f in before["flags"] if f["type"] == "missing_statement"]
+    if not nov:
+        await _say(msg, "I can't see the November statement yet.")
+        return
+    split: dict[str, int] = {}
+    for l in nov["lines"]:
+        k = {"rent": "rent", "mgmt_fee": "agent fees", "fee_adjustment": "agent fees", "repair": "repairs"}.get(l["kind"], "other")
+        split[k] = split.get(k, 0) + l["amount_p"]
+    p = after["proofs"] or {}
+    text = ((f"Before it arrived: {missing[0]['text']}\n" if missing else "")
+            + f"Now: statement {nov['statement']} splits the {fmt_p(nov['remitted_p'])} into "
+            + ", ".join(f"{k} {fmt_p(v)}" for k, v in split.items())
+            + f" - and it matches the bank line on {nov['payout_date']}. "
+            + f"{p.get('verified', 0)}/{p.get('total', 0)} figures for the quarter proved in Lean. "
+            + "It also refunds a £36.00 fee overcharge from October, so nothing to chase.\n\n" + NEXT[4])
+    await _say(msg, text)
+
+
+async def _issues(user: dict[str, Any], msg: InboundMessage) -> str:
+    from proven.agent import orchestrator
+    from proven.core import dispatch
+    from proven.engine.pdftext import fmt_p
+
+    await _say(msg, "Checking your books now…")
+    results = await orchestrator.scan_client(user.get("client") or "carter")
+    new = [r for r in results if r.get("route") != "duplicate"]
+    if new:
+        return f"Done - {len(new)} thing(s) sent (anything costly comes as a voice note). " + NEXT[5]
+    shared = [u["id"] for u in dispatch.users_at_address(msg.channel, msg.sender)] or [user["id"]]
+    q = ",".join("?" * len(shared))
+    open_ = store.rows(f"SELECT t.id, e.title, e.exposure_p FROM tasks t JOIN events e ON e.id=t.event_id WHERE t.status='awaiting_confirmation' "
+                       f"AND t.user_id IN ({q}) ORDER BY e.exposure_p DESC", tuple(shared))
+    if not open_:
+        return await _say(msg, "Your books look clean - nothing needs you right now. " + NEXT[5])
+    lines = [f"- {o['title']}" + (f" (up to {fmt_p(o['exposure_p'])} at risk)" if o["exposure_p"] else "")
+             + f" - reply YES {dispatch.short_code(o['id'])} or NO {dispatch.short_code(o['id'])}" for o in open_]
+    return await _say(msg, "Still waiting on you:\n" + "\n".join(lines) + "\n\n" + NEXT[5])

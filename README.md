@@ -122,11 +122,37 @@ also have a deterministic fast path, so answers arrive in seconds. See [DEVIN.md
          shared storage (/s/<token> links, share-with-org) · dashboard (/app) · rule monitor + re-verification
 ```
 
+## Explains itself: animated, voiced explainers
+
+When Helen doesn't understand something, she gets a ~40 s vertical video voiced by **ElevenLabs** (George,
+British), with captions burned in so it works on mute. Below it comes an Excel workbook with every line.
+Every £ amount in the narration is proved in Lean and passes the figure gate before rendering
+(`proven/media/explainers.py`).
+
+| Explainer | What it shows | Proofs |
+| --- | --- | --- |
+| `october_payout` | Rent £6,300.00, less fees £943.20, less set-up £360.00, less repairs £3,603.00 (the boiler is £3,150.00), plus the £2,480.77 deposit (flagged: not hers to keep), giving the £3,874.57 payout, which matches the bank on 26 Oct | 8/8 |
+| `chancellor_2027` | The Budget change from 6 April 2027: property rates 20/40/45% become 22/42/47%, and the finance credit goes from 20% to 22%. Helen's tax on the flats goes from £12,658.75 to £13,196.54 (+£537.79 a year, so £44.82 more a month), with a before/after Excel | 6/6 |
+
+`scripts/prerender_demo.py` renders both once and prints their share links. Renders are cached, so a
+repeat costs no ElevenLabs characters.
+
+## Voice: a call in the browser (no phone number needed)
+
+`scripts/elevenlabs_browser_demo.py --open` loads the ElevenLabs agent with the latest open critical case and
+opens `elevenlabs.io/app/talk-to?agent_id=…`:
+- The agent reads the verified facts and the amount back, and asks the one question.
+- It records the decision through Proven's `get_case` and `record_decision` tools.
+- Saying yes sends Helen the "protect the deposit today" message.
+
+With a Twilio number, the same agent places real outbound calls (`proven/channels/voice.py`).
+
 ## Run it
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install fastapi 'uvicorn[standard]' httpx python-multipart pydantic \
-    python-docx openpyxl python-pptx reportlab pdfplumber pytest pytest-asyncio twilio python-dotenv
+bash scripts/codespace_up.sh                # fresh Codespace/VM: deps, ffmpeg, Lean, pack, then serves :8000
+# or step by step:
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 scripts/fetch_pack.sh                       # Keane & Keith pack -> data/pack (needs gh)
 cp .env.example .env                        # blank keys = dry-run: everything goes to the outbox table
 scripts/run_local.sh                        # seeds Fiona + Helen, serves http://localhost:8000/app

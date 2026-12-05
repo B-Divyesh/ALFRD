@@ -75,6 +75,28 @@ def record(
     return out_id
 
 
+def _bare(addr: str) -> str:
+    return (addr or "").replace("whatsapp:", "").strip()
+
+
+def live_send_blocked(channel: str, to: str) -> str:
+    """Credit guard for live sends: '' when allowed, else the reason.
+
+    LIVE_ALLOWLIST (comma-separated E.164) limits live sends to those numbers;
+    TWILIO_MAX_SENDS_PER_HOUR (default 40) caps live sends per channel per hour."""
+    if _transport is not None and os.environ.get("PROVEN_GUARD_WITH_MOCK") != "1":
+        return ""  # a mock transport spends nothing
+    allow = [_bare(a) for a in os.environ.get("LIVE_ALLOWLIST", "").split(",") if a.strip()]
+    if allow and channel in ("whatsapp", "voice", "imessage") and _bare(to) not in allow:
+        return "not in LIVE_ALLOWLIST"
+    cap = int(os.environ.get("TWILIO_MAX_SENDS_PER_HOUR", "40") or 40)
+    row = store.one("SELECT COUNT(*) AS n FROM outbox WHERE channel=? AND dry_run=0 AND ok=1 AND created > ?",
+                    (channel, store.now() - 3600))
+    if row and row["n"] >= cap:
+        return "budget"
+    return ""
+
+
 def configured(channel: str) -> bool:
     s = config.settings
     if channel == "telegram":
@@ -101,7 +123,8 @@ async def send(
 ) -> SendResult:
     links = list(links or [])
     buttons = list(buttons or [])
-    attachments = [Path(a) for a in (attachments or [])]
+    # Keep public URLs as strings (Path() would collapse "https://" to "https:/").
+    attachments = [a if isinstance(a, str) and a.startswith(("http://", "https://")) else Path(a) for a in (attachments or [])]
     body = render_text(text, links)
     payload = {
         "text": text,
@@ -121,6 +144,10 @@ async def send(
     if channel == "web" or force_dry_run() or not configured(channel):
         record(channel, to, body, payload, dry_run=True, ok=True, event_id=event_id)
         return SendResult(ok=True, channel=channel, to=to, dry_run=True)
+    held = live_send_blocked(channel, to)
+    if held:
+        record(channel, to, body, payload, dry_run=True, ok=True, error=held, event_id=event_id)
+        return SendResult(ok=True, channel=channel, to=to, dry_run=True, error=held)
 
     try:
         if channel == "telegram":
@@ -158,6 +185,10 @@ async def place_call(brief: CallBrief) -> SendResult:
     if force_dry_run() or not (configured("elevenlabs_call") or configured("twilio_call")):
         record("voice", to, script, payload, dry_run=True, ok=True, event_id=brief.event_id)
         return SendResult(ok=True, channel="voice", to=to, dry_run=True)
+    held = live_send_blocked("voice", to)
+    if held:
+        record("voice", to, script, payload, dry_run=True, ok=True, error=held, event_id=brief.event_id)
+        return SendResult(ok=True, channel="voice", to=to, dry_run=True, error=held)
     try:
         if configured("elevenlabs_call"):
             provider_id, extra = await voice.call_elevenlabs(brief)
