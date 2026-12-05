@@ -7,8 +7,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from proven import config
-from proven.core import store
+from alfie import config
+from alfie.core import store
 
 TOKEN = "test-token"
 
@@ -19,7 +19,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("PUBLIC_BASE_URL", "http://test.local")
     monkeypatch.setenv("API_TOKEN", TOKEN)
     config.reload_settings()
-    from proven.storage import files  # registers tables
+    from alfie.storage import files  # registers tables
 
     store.init_db()
     yield files
@@ -28,7 +28,7 @@ def env(tmp_path, monkeypatch):
 
 @pytest.fixture()
 def client(env):
-    from proven.api import files_routes
+    from alfie.api import files_routes
 
     app = FastAPI()
     app.include_router(files_routes.router)
@@ -158,15 +158,15 @@ def test_share_with_org_messages_every_member(env, client, monkeypatch):
     import sys
     import types
 
-    fake = types.ModuleType("proven.channels.base")
+    fake = types.ModuleType("alfie.channels.base")
 
     async def send(channel, to, text, links=None, buttons=None, attachments=None, event_id=""):
         sent.append((channel, to, text, [l.url for l in links or []]))
         return types.SimpleNamespace(ok=True)
 
     fake.send = send
-    monkeypatch.setitem(sys.modules, "proven.channels.base", fake)
-    import proven.channels as channels_pkg
+    monkeypatch.setitem(sys.modules, "alfie.channels.base", fake)
+    import alfie.channels as channels_pkg
 
     monkeypatch.setattr(channels_pkg, "base", fake, raising=False)
 

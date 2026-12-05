@@ -2,7 +2,7 @@
 
 **Your finance team, in a message - an agent in the middle whose numbers come with proofs.**
 
-(The code package is still called `proven`.)
+
 
 Team: _[team name]_ · Track: **Agents in the Middle (Alfrd × Cognition)** · Side challenges: **Money Talks (ElevenLabs)**
 Client: **Helen Carter** (`carter`), a landlord with three flats, Making Tax Digital from April 2026
@@ -30,7 +30,7 @@ Hackathon handbook, data pack notes and research: [docs/hackathon](docs/hackatho
 The first incomplete case handed to a person: **the deposit**. The signed tenancy summary is a scanned image
 with no text layer, so Alfie says it can't read it and asks Fiona instead of guessing.
 
-## How it tells people (deterministic policy, `proven/core/dispatch.py`)
+## How it tells people (deterministic policy, `alfie/core/dispatch.py`)
 
 | Situation | What happens |
 | --- | --- |
@@ -54,11 +54,11 @@ client gets it when Fiona taps Approve. Scans are idempotent, so the same issue 
 
    Money is integer pence end to end, with no floats.
 2. **The arithmetic and the tax rules are machine-checked.**
-   - Python computes each figure, then restates it as a theorem. For example `propertyTax 2026-27 36000_00 50674_10 23784_46 = …` is checked by the **Lean 4 kernel** (`by decide` / `rfl`) in `lean/Proven/Basic.lean`.
+   - Python computes each figure, then restates it as a theorem. For example `propertyTax 2026-27 36000_00 50674_10 23784_46 = …` is checked by the **Lean 4 kernel** (`by decide` / `rfl`) in `lean/Alfie/Basic.lean`.
    - A certificate counts as verified only if Lean exits cleanly, `#print axioms` shows nothing beyond `propext / Classical.choice / Quot.sound` (no `sorryAx`, no `Lean.ofReduceBool`), and the source has no `sorry`, `admit` or `native_decide`.
    - Each certificate file also proves Lean's tax table equals the Python table, so tampering with one breaks every proof.
    - Every advice answer shows "12 of 12 calculations proved", and every certificate opens with its Lean source (`GET /api/certificates/{id}`).
-3. **The rules themselves have proven properties, for all inputs** (24 theorems, `lean/Proven/Theorems.lean`). Examples:
+3. **The rules themselves have proven properties, for all inputs** (24 theorems, `lean/Alfie/Theorems.lean`). Examples:
    - more income never means less tax;
    - the mortgage-interest credit never exceeds 20% of finance costs, property profit or income above the allowance;
    - payments on account never exceed the bill;
@@ -67,10 +67,10 @@ client gets it when Fiona taps Approve. Scans are idempotent, so the same issue 
 4. **It stays true over time.**
    - A scheduler re-verifies every stored certificate.
    - It runs a **differential test** (2,000 random and band-edge cases: Python against Lean, 0 mismatches).
-   - It watches the GOV.UK Content API for the 7 pages the rules come from (`proven/monitor/`).
+   - It watches the GOV.UK Content API for the 7 pages the rules come from (`alfie/monitor/`).
    - A change marks the affected Lean rules *needs review* and sends a **rule-change news message** to subscribed users. Enacted changes are announced in advance, for example 22/42/47% property rates and the 22% finance credit from 6 April 2027, which are already encoded in the 2027-28 table.
 
-### The strict pipeline (`proven/engine/pipeline.py`, `GET /api/agent/clients/carter/pipeline`)
+### The strict pipeline (`alfie/engine/pipeline.py`, `GET /api/agent/clients/carter/pipeline`)
 
 Finance work here isn't a matter of opinion. Every run goes through fixed stages, and Devin's job is to run and read this pipeline, not to replace it:
 
@@ -83,7 +83,7 @@ Finance work here isn't a matter of opinion. Every run goes through fixed stages
 | 5 Reconcile | each agent payout in the bank = its statement | Lean (2) |
 | 6 Compute | Close + Advise figures | Lean (22) |
 | 7 Review | treatments marked *judgement* (R-DEPOSIT, R-CAPITAL) count only after Fiona approves | person |
-| 8 Deliver | **the figure gate**: any £ amount in any message must match a verified certificate | code (`proven/engine/gate.py`) |
+| 8 Deliver | **the figure gate**: any £ amount in any message must match a verified certificate | code (`alfie/engine/gate.py`) |
 
 On Helen's files the run is **clean: 67/67 claims proved**, with 92/92 lines classified. If Devin posts an answer
 containing a figure no certificate backs, the API rejects it with HTTP 422 and lists the figures. After two
@@ -97,14 +97,14 @@ What Lean cannot prove, and how we cover it:
 ## Devin is the main agent
 
 Any open-ended request ("what's this £1,800?", "build me a cash-flow sheet", "research whether a boiler
-replacement is allowable") starts a **Devin session** (`proven/agent/devin.py`, v3 API, or v1 when no org id
-is set). Devin works only through our tool API (`proven/api/agent_routes.py`):
+replacement is allowable") starts a **Devin session** (`alfie/agent/devin.py`, v3 API, or v1 when no org id
+is set). Devin works only through our tool API (`alfie/api/agent_routes.py`):
 - it reads verified figures and issues, and requests Lean certificates;
 - it creates xlsx, docx, pptx or pdf files in shared storage;
 - it notifies people (routed by the same severity policy);
 - it posts its result back.
 
-Its playbook (`proven/agent/devin_prompt.py`) forbids stating any money figure that didn't come from a
+Its playbook (`alfie/agent/devin_prompt.py`) forbids stating any money figure that didn't come from a
 certified endpoint, and makes anything with an outside effect `requires_confirmation`. The common questions
 also have a deterministic fast path, so answers arrive in seconds. See [DEVIN.md](DEVIN.md).
 
@@ -129,7 +129,7 @@ also have a deterministic fast path, so answers arrive in seconds. See [DEVIN.md
 When Helen doesn't understand something, she gets a ~40 s vertical video voiced by **ElevenLabs** (George,
 British), with captions burned in so it works on mute. Below it comes an Excel workbook with every line.
 Every £ amount in the narration is proved in Lean and passes the figure gate before rendering
-(`proven/media/explainers.py`).
+(`alfie/media/explainers.py`).
 
 | Explainer | What it shows | Proofs |
 | --- | --- | --- |
@@ -147,18 +147,18 @@ opens `elevenlabs.io/app/talk-to?agent_id=…`:
 - It records the decision through Alfie's `get_case` and `record_decision` tools.
 - Saying yes sends Helen the "protect the deposit today" message.
 
-With a Twilio number, the same agent places real outbound calls (`proven/channels/voice.py`).
+With a Twilio number, the same agent places real outbound calls (`alfie/channels/voice.py`).
 
 ## "File my quarterly update"
 
-Ask in a message and Alfie prepares the Making Tax Digital update end to end (`proven/engine/filing.py`): the Close
+Ask in a message and Alfie prepares the Making Tax Digital update end to end (`alfie/engine/filing.py`): the Close
 figures, each proved in Lean, laid out in the shape HMRC's property API takes, plus the workbook behind every box.
 Fiona gives one approval. Alfie knows an update can't be sent before its period ends (5 January; due 7 February), so
 an approved filing is held as *ready to send* and refreshed when December's statement arrives.
 
 ## Voice in and out, and what works on a Twilio trial
 
-- **Voice notes in:** ElevenLabs Scribe (`proven/media/stt.py`) transcribes inbound voice notes, which are then handled
+- **Voice notes in:** ElevenLabs Scribe (`alfie/media/stt.py`) transcribes inbound voice notes, which are then handled
   like typed messages. On the pack's five real voice notes it matches the supplied transcripts 92-96% word for word.
 - **Calls out:** on a Twilio trial the call plays the ElevenLabs voice (the verified facts and the one question) and takes
   the answer by speech or keypad (1 = yes, 2 = no). Twilio fetches the call script from a single-use URL.
@@ -186,7 +186,7 @@ Lean: Lean 4.36 via elan (`lean/lean-toolchain`). The bridge runs `lake build` o
 Going live:
 1. Put the keys in `.env`.
 2. Expose port 8000 with `ngrok http 8000` and set `PUBLIC_BASE_URL` to the tunnel URL.
-3. Run `scripts/setup_telegram_webhook.py`, or `python -m proven.channels.telegram_poll` with no public URL.
+3. Run `scripts/setup_telegram_webhook.py`, or `python -m alfie.channels.telegram_poll` with no public URL.
 4. Run `scripts/setup_elevenlabs_agent.py --create-webhook`.
 5. Point the Twilio WhatsApp sandbox at `/webhooks/twilio/whatsapp`.
 6. Subscribe Linq to `/webhooks/linq`.

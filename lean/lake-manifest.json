@@ -1,6 +1,6 @@
 {"version": "1.3.0",
  "packagesDir": ".lake/packages",
  "packages": [],
- "name": "proven",
+ "name": "alfie",
  "lakeDir": ".lake",
  "fixedToolchain": false}

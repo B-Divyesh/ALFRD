@@ -5,8 +5,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from proven import config
-from proven.core import store
+from alfie import config
+from alfie.core import store
 
 TOKEN = "test-token"
 H = {"Authorization": f"Bearer {TOKEN}"}
@@ -19,7 +19,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("TELEGRAM_BOT_USERNAME", "ProvenTestBot")
     config.reload_settings()
     store.init_db()
-    from proven.api import connect_routes
+    from alfie.api import connect_routes
 
     app = FastAPI()
     app.include_router(connect_routes.router)
@@ -107,7 +107,7 @@ def test_events_and_tasks_listing(client):
 
 
 def test_decide_and_ask_call_dispatch(client, monkeypatch):
-    from proven.core import dispatch
+    from alfie.core import dispatch
 
     calls = {}
 

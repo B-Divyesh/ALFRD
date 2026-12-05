@@ -16,15 +16,15 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setenv("PACK_DIR", str(ROOT / "data" / "pack"))
     monkeypatch.setenv("DRY_RUN", "1")
     monkeypatch.setenv("PUBLIC_BASE_URL", "https://alfie.example")
-    from proven import config
+    from alfie import config
 
     config.reload_settings()
-    import proven.agent.demo  # noqa: F401
-    import proven.agent.intake  # noqa: F401
-    import proven.engine.filing  # noqa: F401
-    import proven.storage.files  # noqa: F401
-    from proven.agent import orchestrator
-    from proven.core import store
+    import alfie.agent.demo  # noqa: F401
+    import alfie.agent.intake  # noqa: F401
+    import alfie.engine.filing  # noqa: F401
+    import alfie.storage.files  # noqa: F401
+    from alfie.agent import orchestrator
+    from alfie.core import store
 
     orchestrator.clear_cache()
     store.init_db()
@@ -37,7 +37,7 @@ def world(tmp_path, monkeypatch):
 
 
 def test_intent():
-    from proven.agent.orchestrator import detect_intent
+    from alfie.agent.orchestrator import detect_intent
 
     assert detect_intent("can you file my quarterly update?") == "file"
     assert detect_intent("submit my MTD return please") == "file"
@@ -45,9 +45,9 @@ def test_intent():
 
 
 def test_prepared_then_one_approval(world):
-    from proven.core import dispatch, store
-    from proven.core.models import InboundMessage
-    from proven.engine import filing
+    from alfie.core import dispatch, store
+    from alfie.core.models import InboundMessage
+    from alfie.engine import filing
 
     reply = asyncio.run(dispatch.handle_inbound(InboundMessage("web", "h", "Can you file my quarterly update?")))
     assert "prepared" in reply and "£48,300.00" in reply and "5 January" in reply and "Fiona just needs to approve" in reply

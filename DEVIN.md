@@ -4,10 +4,10 @@
 
 | Piece | File |
 | --- | --- |
-| Client: create a session, read its status and structured output, send and list messages. Uses v3 (`/v3/organizations/{org}/sessions`) when `DEVIN_ORG_ID` is set, otherwise legacy v1 | `proven/agent/devin.py` |
-| Playbook given to every session | `proven/agent/devin_prompt.py` |
-| Tools Devin may call (bearer-token HTTP API) | `proven/api/agent_routes.py` |
-| When a request goes to Devin | `proven/agent/orchestrator.py` (`_open_ended`) |
+| Client: create a session, read its status and structured output, send and list messages. Uses v3 (`/v3/organizations/{org}/sessions`) when `DEVIN_ORG_ID` is set, otherwise legacy v1 | `alfie/agent/devin.py` |
+| Playbook given to every session | `alfie/agent/devin_prompt.py` |
+| Tools Devin may call (bearer-token HTTP API) | `alfie/api/agent_routes.py` |
+| When a request goes to Devin | `alfie/agent/orchestrator.py` (`_open_ended`) |
 
 How a request flows:
 1. A person sends a request with no deterministic fast path.

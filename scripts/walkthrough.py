@@ -68,25 +68,25 @@ def main() -> None:
                "transcript": [{"role": "user", "message": "Yes, message her now."}],
                "conversation_initiation_client_data": {"dynamic_variables": {"event_id": dep_t["event_id"]}},
                "analysis": {"data_collection_results": {"decision": {"value": "approve"}}}}}
-    c.post("/webhooks/elevenlabs/post-call", json=payload, headers={"X-Proven-Sync": "1"})
+    c.post("/webhooks/elevenlabs/post-call", json=payload, headers={"X-Alfie-Sync": "1"})
     st = next(t for t in tasks("usr_fiona") if t["id"] == dep_t["id"])
     check("approved on the phone -> deposit message sent to Helen", st["status"] == "done", st["status"])
 
     # 3. WhatsApp: Fiona replies "NO <code>".
     c.patch("/api/users/usr_fiona", json={"whatsapp": "+447700900111"})
-    c.post("/webhooks/twilio/whatsapp", data={"From": "whatsapp:+447700900111", "Body": f"no {cap_t['code']}"}, headers={"X-Proven-Sync": "1"})
+    c.post("/webhooks/twilio/whatsapp", data={"From": "whatsapp:+447700900111", "Body": f"no {cap_t['code']}"}, headers={"X-Alfie-Sync": "1"})
     st = next(t for t in tasks("usr_fiona") if t["id"] == cap_t["id"])
     check("WhatsApp 'NO code' declines the action", st["status"] == "declined", st["status"])
 
     # 4. Telegram: Helen links her chat and asks what is still needed (Chase).
     code = next(u for u in items(j(c.get("/api/users")), "items", "users") if u["id"] == "usr_helen")["connect_code"]
-    c.post("/webhooks/telegram", json={"update_id": 1, "message": {"message_id": 1, "chat": {"id": 555001}, "from": {"id": 555001}, "text": f"/start {code}"}}, headers={"X-Proven-Sync": "1"})
-    c.post("/webhooks/telegram", json={"update_id": 2, "message": {"message_id": 2, "chat": {"id": 555001}, "from": {"id": 555001}, "text": "what do you still need from me?"}}, headers={"X-Proven-Sync": "1"})
+    c.post("/webhooks/telegram", json={"update_id": 1, "message": {"message_id": 1, "chat": {"id": 555001}, "from": {"id": 555001}, "text": f"/start {code}"}}, headers={"X-Alfie-Sync": "1"})
+    c.post("/webhooks/telegram", json={"update_id": 2, "message": {"message_id": 2, "chat": {"id": 555001}, "from": {"id": 555001}, "text": "what do you still need from me?"}}, headers={"X-Alfie-Sync": "1"})
     check("Telegram linked + Chase message sent", any(o["channel"] == "telegram" and "Three quick things" in (o["body"] or "") for o in outbox()))
 
     # 5. iMessage (Linq): quarter summary with a workbook link (Close).
     c.patch("/api/users/usr_helen", json={"imessage": "+447700900318"})
-    c.post("/webhooks/linq", json={"event_type": "message.received", "data": {"sender_handle": {"handle": "+447700900318"}, "parts": [{"type": "text", "value": "how is the quarter looking?"}]}}, headers={"X-Proven-Sync": "1"})
+    c.post("/webhooks/linq", json={"event_type": "message.received", "data": {"sender_handle": {"handle": "+447700900318"}, "parts": [{"type": "text", "value": "how is the quarter looking?"}]}}, headers={"X-Alfie-Sync": "1"})
     q = next((o for o in outbox() if o["channel"] == "imessage"), None)
     check("iMessage quarter summary, 10/10 proved", bool(q) and "10/10 figures proved" in q["body"], (q or {}).get("body", "")[:120])
 

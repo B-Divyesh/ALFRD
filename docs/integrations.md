@@ -4,12 +4,12 @@ Every integration runs in **dry-run mode** until its keys are in `.env`. A dry r
 
 | Channel | Code | Inbound webhook | Status of the API shape |
 | --- | --- | --- | --- |
-| Telegram | `proven/channels/telegram.py` | `POST /webhooks/telegram`, or long polling with `python -m proven.channels.telegram_poll` | Telegram Bot API, stable; not re-fetched today |
-| WhatsApp (Twilio) | `proven/channels/whatsapp.py` | `POST /webhooks/twilio/whatsapp` | Twilio Messages API and RequestValidator, from the installed `twilio` SDK |
-| iMessage (Linq) | `proven/channels/imessage.py` | `POST /webhooks/linq` | **Verified** from Linq docs, 5 Dec 2026 |
-| Phone call (ElevenLabs + Twilio) | `proven/channels/voice.py` | `POST /webhooks/elevenlabs/post-call`, `POST /api/voice/tools/*` | **Verified** from ElevenLabs docs, 5 Dec 2026 |
-| Phone call fallback (Twilio only) | `proven/channels/voice.py` | `POST /webhooks/twilio/voice-gather` | Twilio Calls API with inline `Twiml`; standard |
-| Devin (main agent) | `proven/agent/devin.py`, `devin_prompt.py` | Devin calls `/api/agent/*` | **Verified** from Devin docs, 5 Dec 2026 |
+| Telegram | `alfie/channels/telegram.py` | `POST /webhooks/telegram`, or long polling with `python -m alfie.channels.telegram_poll` | Telegram Bot API, stable; not re-fetched today |
+| WhatsApp (Twilio) | `alfie/channels/whatsapp.py` | `POST /webhooks/twilio/whatsapp` | Twilio Messages API and RequestValidator, from the installed `twilio` SDK |
+| iMessage (Linq) | `alfie/channels/imessage.py` | `POST /webhooks/linq` | **Verified** from Linq docs, 5 Dec 2026 |
+| Phone call (ElevenLabs + Twilio) | `alfie/channels/voice.py` | `POST /webhooks/elevenlabs/post-call`, `POST /api/voice/tools/*` | **Verified** from ElevenLabs docs, 5 Dec 2026 |
+| Phone call fallback (Twilio only) | `alfie/channels/voice.py` | `POST /webhooks/twilio/voice-gather` | Twilio Calls API with inline `Twiml`; standard |
+| Devin (main agent) | `alfie/agent/devin.py`, `devin_prompt.py` | Devin calls `/api/agent/*` | **Verified** from Devin docs, 5 Dec 2026 |
 
 ## What was verified, and where
 
@@ -90,11 +90,11 @@ DEVIN_POLL_SECONDS=15
 ```bash
 # 1. public URL (Devin, ElevenLabs, Twilio and Linq must reach the server)
 ngrok http 8000                       # put the https URL in PUBLIC_BASE_URL, then restart the server
-.venv/bin/uvicorn proven.app:app --port 8000
+.venv/bin/uvicorn alfie.app:app --port 8000
 
 # 2. Telegram: webhook, or long polling with no public URL (safest for local tests)
 .venv/bin/python scripts/setup_telegram_webhook.py
-.venv/bin/python -m proven.channels.telegram_poll      # alternative: poll instead of webhook
+.venv/bin/python -m alfie.channels.telegram_poll      # alternative: poll instead of webhook
 
 # 3. WhatsApp: in the Twilio console (Messaging -> WhatsApp sandbox -> "When a message comes in")
 #    set  POST {PUBLIC_BASE_URL}/webhooks/twilio/whatsapp ; join the sandbox from your phone.

@@ -25,22 +25,22 @@ def app_client(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("PACK_DIR", str(PACK))
     monkeypatch.setenv("API_TOKEN", "test-token")
-    monkeypatch.setenv("PUBLIC_BASE_URL", "https://proven.example")
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://alfie.example")
     monkeypatch.setenv("DRY_RUN", "1")
     monkeypatch.setenv("SCANNER_DISABLED", "1")
     monkeypatch.setenv("MONITOR_DISABLED", "1")
     for k in ("TELEGRAM_BOT_TOKEN", "TWILIO_ACCOUNT_SID", "ELEVENLABS_API_KEY", "LINQ_API_KEY", "DEVIN_API_KEY"):
         monkeypatch.setenv(k, "")
-    from proven import config
+    from alfie import config
 
     config.reload_settings()
-    from proven.core import store
+    from alfie.core import store
 
     store.init_db()
-    from proven.agent import orchestrator
+    from alfie.agent import orchestrator
 
     orchestrator.clear_cache()
-    import proven.app as appmod
+    import alfie.app as appmod
 
     appmod = importlib.reload(appmod)
     from fastapi.testclient import TestClient
@@ -113,7 +113,7 @@ def test_full_advise_flow(app_client):
 
 
 def test_advice_numbers_are_lean_verified(app_client):
-    from proven.verify import lean_bridge
+    from alfie.verify import lean_bridge
 
     if not lean_bridge.lean_available():
         pytest.skip("lean not installed")
@@ -161,7 +161,7 @@ def test_documents_and_share_links(app_client):
     helen = _connect(c, org_name="Keane & Keith", name="Helen Carter", role="client", client="carter", phone="+447700900318")
     r = c.post("/api/ask", json={"user_id": helen["user_id"], "text": "make me a spreadsheet of the quarter"})
     assert r.status_code == 200
-    m = re.search(r"https://proven\.example(/s/[\w-]+)", r.json()["reply"])
+    m = re.search(r"https://alfie\.example(/s/[\w-]+)", r.json()["reply"])
     assert m, r.json()["reply"]
     dl = c.get(m.group(1))
     assert dl.status_code == 200 and dl.content[:2] == b"PK"
@@ -180,7 +180,7 @@ def test_token_required(app_client):
 
 
 def test_pipeline_is_clean_and_fully_proved(app_client):
-    from proven.verify import lean_bridge
+    from alfie.verify import lean_bridge
 
     if not lean_bridge.lean_available():
         pytest.skip("lean not installed")
@@ -196,7 +196,7 @@ def test_gate_rejects_unproven_figures_from_the_agent(app_client):
     c = app_client
     helen = _connect(c, org_name="Keane & Keith", name="Helen Carter", role="client", client="carter", phone="+447700900318")
     fiona = _connect(c, org_name="Keane & Keith", name="Fiona Keane", role="accountant", client="carter", phone="+447700900111")
-    from proven.core import store
+    from alfie.core import store
 
     tid = store.new_id("tsk")
     with store.db() as conn:

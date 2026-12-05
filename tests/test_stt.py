@@ -15,13 +15,13 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("DRY_RUN", "1")
     monkeypatch.setenv("ELEVENLABS_API_KEY", "")
     monkeypatch.setenv("MISTRAL_API_KEY", "")
-    from proven import config
+    from alfie import config
 
     config.reload_settings()
-    import proven.agent.demo  # noqa: F401  (registers its tables)
-    import proven.agent.intake  # noqa: F401
-    import proven.storage.files  # noqa: F401
-    from proven.core import store
+    import alfie.agent.demo  # noqa: F401  (registers its tables)
+    import alfie.agent.intake  # noqa: F401
+    import alfie.storage.files  # noqa: F401
+    from alfie.core import store
 
     store.init_db()
     with store.db() as conn:
@@ -32,22 +32,22 @@ def env(tmp_path, monkeypatch):
 
 
 def test_is_audio():
-    from proven.media import stt
+    from alfie.media import stt
 
     assert stt.is_audio("x/PTT-1.opus") and stt.is_audio("https://h/x", "audio/ogg") and not stt.is_audio("a.pdf")
 
 
 def test_no_provider_raises(env):
-    from proven.media import stt
+    from alfie.media import stt
 
     with pytest.raises(stt.STTUnavailable):
         stt.transcribe(b"\x00" * 2000, "a.ogg")
 
 
 def test_voice_note_becomes_a_question(env, monkeypatch):
-    from proven.core import dispatch, store
-    from proven.core.models import InboundMessage
-    from proven.media import stt
+    from alfie.core import dispatch, store
+    from alfie.core.models import InboundMessage
+    from alfie.media import stt
 
     monkeypatch.setattr(stt, "transcribe", lambda data, name="", language="en": {"text": "menu", "provider": "fake", "language": "en", "cached": False})
     note = env / "note.ogg"

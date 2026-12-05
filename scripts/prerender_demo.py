@@ -15,17 +15,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from proven import config  # noqa: E402
-from proven.core import store  # noqa: E402
+from alfie import config  # noqa: E402
+from alfie.core import store  # noqa: E402
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--org", default="org_keane_keith")
     a = ap.parse_args()
-    import proven.docs.generate  # noqa: F401  (registers tables)
-    import proven.storage.files  # noqa: F401
-    from proven.media import explainers
+    import alfie.docs.generate  # noqa: F401  (registers tables)
+    import alfie.storage.files  # noqa: F401
+    from alfie.media import explainers
 
     store.init_db()
     usage = config.settings.data_dir / "media" / "tts_usage.json"

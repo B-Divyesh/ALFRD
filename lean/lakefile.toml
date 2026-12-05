@@ -1,5 +1,5 @@
-name = "proven"
-defaultTargets = ["Proven"]
+name = "alfie"
+defaultTargets = ["Alfie"]
 
 [[lean_lib]]
-name = "Proven"
+name = "Alfie"

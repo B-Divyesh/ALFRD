@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from proven.core import store  # noqa: E402
+from alfie.core import store  # noqa: E402
 
 ORG_ID = "org_keane_keith"
 

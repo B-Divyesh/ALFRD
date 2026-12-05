@@ -38,22 +38,22 @@ def wa(tmp_path, monkeypatch):
     envfile = tmp_path / ".env"
     envfile.write_text("# test env\nTWILIO_AUTH_TOKEN=old\n")
     for k, v in {
-        "DATA_DIR": str(tmp_path / "data"), "PACK_DIR": str(pack), "API_TOKEN": "t", "PUBLIC_BASE_URL": "https://proven.example",
+        "DATA_DIR": str(tmp_path / "data"), "PACK_DIR": str(pack), "API_TOKEN": "t", "PUBLIC_BASE_URL": "https://alfie.example",
         "TWILIO_ACCOUNT_SID": FAKE_SID, "TWILIO_AUTH_TOKEN": "testtoken", "TWILIO_WHATSAPP_FROM": "whatsapp:+447723317807",
         "TWILIO_VOICE_FROM": "", "ELEVENLABS_API_KEY": "", "ELEVENLABS_AGENT_ID": "", "ELEVENLABS_PHONE_NUMBER_ID": "",
         "DEVIN_API_KEY": "", "TELEGRAM_BOT_TOKEN": "", "LINQ_API_KEY": "", "ADMIN_NUMBERS": PHONE,
-        "PROVEN_ENV_FILE": str(envfile), "PROVEN_SYNC_BACKGROUND": "1", "SCANNER_DISABLED": "1", "MONITOR_DISABLED": "1",
-        "LIVE_ALLOWLIST": "", "PROVEN_GUARD_WITH_MOCK": "", "TWILIO_MAX_SENDS_PER_HOUR": "40", "ADVICE_REVIEW": "1",
+        "ALFIE_ENV_FILE": str(envfile), "ALFIE_SYNC_BACKGROUND": "1", "SCANNER_DISABLED": "1", "MONITOR_DISABLED": "1",
+        "LIVE_ALLOWLIST": "", "ALFIE_GUARD_WITH_MOCK": "", "TWILIO_MAX_SENDS_PER_HOUR": "40", "ADVICE_REVIEW": "1",
     }.items():
         monkeypatch.setenv(k, v)
     monkeypatch.delenv("DRY_RUN", raising=False)
-    from proven import config
+    from alfie import config
 
     config.reload_settings()
-    from proven.core import store
+    from alfie.core import store
 
     store.init_db()
-    from proven.agent import intake, orchestrator
+    from alfie.agent import intake, orchestrator
 
     intake.ensure_tables()
     orchestrator.clear_cache()
@@ -76,19 +76,19 @@ def wa(tmp_path, monkeypatch):
             return httpx.Response(200, json={"ok": True})
         return httpx.Response(404, json={})
 
-    from proven.channels import base
+    from alfie.channels import base
 
     base.set_transport(httpx.MockTransport(handler))
     ns = types.SimpleNamespace(calls=calls, pack=pack, envfile=envfile, pdf=pdf_bytes, store=store)
     yield ns
     base.set_transport(None)
-    for mod in ("proven.media.explainers", "proven.media.tts"):
+    for mod in ("alfie.media.explainers", "alfie.media.tts"):
         sys.modules.pop(mod + "_fake", None)
 
 
 def inbound(text: str = "", media: list[str] | None = None, raw: dict | None = None):
-    from proven.core import dispatch
-    from proven.core.models import InboundMessage
+    from alfie.core import dispatch
+    from alfie.core.models import InboundMessage
 
     return run(dispatch.handle_inbound(InboundMessage("whatsapp", f"whatsapp:{PHONE}", text, media=media or [], raw=raw or {})))
 
@@ -114,34 +114,34 @@ def media_posts(ns) -> list[dict]:
 def test_menu_then_option_1_sends_ack_video_and_excel(wa, tmp_path, monkeypatch):
     video = tmp_path / "october.mp4"
     video.write_bytes(b"\x00\x00\x00\x18ftypmp42fake")
-    fake = types.ModuleType("proven.media.explainers")
+    fake = types.ModuleType("alfie.media.explainers")
     fake.build = lambda kind, user=None, org_id="": {"title": "Where October's money went", "summary": "October in 40 seconds.",
-                                                     "video_path": str(video), "excel_url": "https://proven.example/s/xlsx123"}
-    monkeypatch.setitem(sys.modules, "proven.media.explainers", fake)
-    import proven.media
+                                                     "video_path": str(video), "excel_url": "https://alfie.example/s/xlsx123"}
+    monkeypatch.setitem(sys.modules, "alfie.media.explainers", fake)
+    import alfie.media
 
-    monkeypatch.setattr(proven.media, "explainers", fake, raising=False)
+    monkeypatch.setattr(alfie.media, "explainers", fake, raising=False)
     menu = inbound("hi")
     assert "1 Where did October's money go?" in menu and "7 Connect a document folder" in menu
     inbound("1")
     b = bodies(wa)
     assert any(x.startswith("Give me a sec") for x in b)
-    assert any("October in 40 seconds." in x and "https://proven.example/s/xlsx123" in x for x in b)
+    assert any("October in 40 seconds." in x and "https://alfie.example/s/xlsx123" in x for x in b)
     mp = media_posts(wa)
-    assert mp and mp[0]["MediaUrl"][0].startswith("https://proven.example/s/") and mp[0]["Body"] == ["Video"]
+    assert mp and mp[0]["MediaUrl"][0].startswith("https://alfie.example/s/") and mp[0]["Body"] == ["Video"]
 
 
 def test_option_3_falls_back_to_text_when_video_fails(wa, monkeypatch):
-    fake = types.ModuleType("proven.media.explainers")
+    fake = types.ModuleType("alfie.media.explainers")
 
     def boom(*a, **k):
         raise RuntimeError("no ffmpeg")
 
     fake.build = boom
-    monkeypatch.setitem(sys.modules, "proven.media.explainers", fake)
-    import proven.media
+    monkeypatch.setitem(sys.modules, "alfie.media.explainers", fake)
+    import alfie.media
 
-    monkeypatch.setattr(proven.media, "explainers", fake, raising=False)
+    monkeypatch.setattr(alfie.media, "explainers", fake, raising=False)
     inbound("menu")
     inbound("3")
     assert any("22/42/47%" in x and "more a year" in x for x in bodies(wa))
@@ -154,8 +154,8 @@ def test_option_4_late_statement(wa):
 
 
 def test_yes_code_across_shared_personas(wa):
-    from proven.core import dispatch
-    from proven.core.models import Event, Severity
+    from alfie.core import dispatch
+    from alfie.core.models import Event, Severity
 
     done = []
     dispatch.register_action("test_noop", lambda payload: done.append(payload) or "noted")
@@ -190,7 +190,7 @@ def test_info_request_round_trip_via_voice_tool(wa):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from proven.api import webhooks
+    from alfie.api import webhooks
 
     app = FastAPI()
     app.include_router(webhooks.router)
@@ -200,7 +200,7 @@ def test_info_request_round_trip_via_voice_tool(wa):
     assert "SharePoint link" in bodies(wa)[-1]
     reply = inbound("https://contoso.sharepoint.com/sites/helen/Shared%20Documents/Statements")
     assert reply.startswith("Got it - saved your SharePoint link (contoso.sharepoint.com/…)")
-    from proven.agent import intake
+    from alfie.agent import intake
 
     assert intake.vault_get("org_kk", "SharePoint link").endswith("/Statements")
     assert c.post("/api/voice/tools/request_info", json={"field": "x"}).status_code == 401
@@ -219,7 +219,7 @@ def test_upload_is_ingested_once(wa):
     assert get.headers["authorization"].startswith("Basic ")
     again = inbound("", media=[url], raw={**raw, "MessageSid": "MM2abc"})
     assert again.startswith("I already had this exact file")
-    from proven.clients import carter
+    from alfie.clients import carter
 
     books = carter.load(wa.pack)
     assert [s.number for s in books.statements].count("HBL-2026-11-27CR") == 1
@@ -228,15 +228,15 @@ def test_upload_is_ingested_once(wa):
 def test_duplicate_pdf_in_pack_is_not_double_counted(wa):
     bank = wa.pack / "clients/carter/bank/2026-11.pdf"
     shutil.copy(bank, wa.pack / "this-week/carter/copy_of_nov_bank.pdf")
-    from proven.clients import carter
+    from alfie.clients import carter
 
     assert sum(1 for b in carter.load(wa.pack).bank if b.period_start.month == 11) == 1
 
 
 def test_credit_guard_budget_and_allowlist(wa, monkeypatch):
-    from proven.channels import base
+    from alfie.channels import base
 
-    monkeypatch.setenv("PROVEN_GUARD_WITH_MOCK", "1")
+    monkeypatch.setenv("ALFIE_GUARD_WITH_MOCK", "1")
     monkeypatch.setenv("TWILIO_MAX_SENDS_PER_HOUR", "2")
     r = [run(base.send("whatsapp", PHONE, f"m{i}")) for i in range(3)]
     assert not r[0].dry_run and not r[1].dry_run and r[2].dry_run and r[2].error == "budget"
@@ -249,15 +249,15 @@ def test_credit_guard_budget_and_allowlist(wa, monkeypatch):
 def test_critical_event_becomes_a_voice_note(wa, tmp_path, monkeypatch):
     ogg = tmp_path / "note.ogg"
     ogg.write_bytes(b"OggS fake")
-    fake = types.ModuleType("proven.media.tts")
+    fake = types.ModuleType("alfie.media.tts")
     fake.voice_note = lambda text: ogg
     fake.TTSUnavailable = RuntimeError
-    monkeypatch.setitem(sys.modules, "proven.media.tts", fake)
-    import proven.media
+    monkeypatch.setitem(sys.modules, "alfie.media.tts", fake)
+    import alfie.media
 
-    monkeypatch.setattr(proven.media, "tts", fake, raising=False)
-    from proven.core import dispatch
-    from proven.core.models import Event, Severity
+    monkeypatch.setattr(alfie.media, "tts", fake, raising=False)
+    from alfie.core import dispatch
+    from alfie.core.models import Event, Severity
 
     ev = Event(kind="anomaly", title="Deposit at risk", body="b", severity=Severity.CRITICAL, exposure_p=744231,
                requires_confirmation=True, proposed_action="Message Helen.", data={"spoken_details": "d", "spoken_question": "Shall I?"})

@@ -5,10 +5,10 @@ import dataclasses
 
 import pytest
 
-from proven import config
-from proven.core import store
-from proven.rules import uk_tax
-from proven.verify import differential, lean_bridge as lb
+from alfie import config
+from alfie.core import store
+from alfie.rules import uk_tax
+from alfie.verify import differential, lean_bridge as lb
 
 pytestmark = pytest.mark.skipif(not lb.lean_available(), reason="Lean toolchain not installed")
 
@@ -110,7 +110,7 @@ def test_api_routes():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from proven.api import monitor_routes, verify_routes
+    from alfie.api import monitor_routes, verify_routes
 
     app = FastAPI()
     app.include_router(verify_routes.router)
@@ -127,7 +127,7 @@ def test_api_routes():
     lst = client.get("/api/certificates", headers=h).json()
     assert lst["stats"]["total"] == 1
     thms = client.get("/api/verify/theorems", headers=h).json()["theorems"]
-    assert any(t["name"] == "Proven.incomeTax_mono" for t in thms)
+    assert any(t["name"] == "Alfie.incomeTax_mono" for t in thms)
     rules = client.get("/api/verify/rules", headers=h).json()
     assert rules["rules_version"] == uk_tax.RULES_VERSION and "2027-28" in rules["tax_years"]
     d = client.post("/api/verify/differential", json={"n": 40, "seed": 2}, headers=h).json()

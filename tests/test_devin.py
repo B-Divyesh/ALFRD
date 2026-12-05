@@ -8,16 +8,16 @@ import time
 import httpx
 import pytest
 
-from proven import config
-from proven.agent import devin, devin_prompt
-from proven.channels import base as channels
-from proven.core import store
+from alfie import config
+from alfie.agent import devin, devin_prompt
+from alfie.channels import base as channels
+from alfie.core import store
 
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("PUBLIC_BASE_URL", "https://proven.example")
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://alfie.example")
     monkeypatch.setenv("API_TOKEN", "test-token")
     for v in ("DEVIN_API_KEY", "DEVIN_ORG_ID", "DEVIN_API_BASE", "TELEGRAM_BOT_TOKEN", "DRY_RUN"):
         monkeypatch.setenv(v, "")
@@ -62,7 +62,7 @@ def test_v3_create_get_message_shapes(env):
     channels.set_transport(httpx.MockTransport(handler))
     c = devin.DevinClient()
     assert c.version == "v3"
-    created = asyncio.run(c.create_session("hello", title="t", tags=["proven"]))
+    created = asyncio.run(c.create_session("hello", title="t", tags=["alfie"]))
     assert created["session_id"] == "devin-abc"
     req = seen[0]
     assert str(req.url) == "https://api.devin.ai/v3/organizations/org-123/sessions"
@@ -154,7 +154,7 @@ def test_summarise_falls_back_to_last_devin_message():
 def test_prompt_contains_rules_and_endpoints(env):
     p = devin_prompt.build_prompt({"id": "usr_1", "name": "Helen Carter", "role": "client", "client": "carter"},
                                   "How much should I put aside for tax?", "carter", "tsk_1")
-    assert "https://proven.example/api/agent/clients/{client}/advice" in p
+    assert "https://alfie.example/api/agent/clients/{client}/advice" in p
     assert "/api/agent/tasks/tsk_1/result" in p
     assert "Never compute" in p and "requires_confirmation=true" in p
     assert "How much should I put aside for tax?" in p

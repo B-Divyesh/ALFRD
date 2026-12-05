@@ -5,7 +5,7 @@ from datetime import date
 
 import pytest
 
-from proven.rules import uk_tax as t
+from alfie.rules import uk_tax as t
 
 
 def test_property_tax_hand_example_2026_27():

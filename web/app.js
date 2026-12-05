@@ -1,7 +1,7 @@
-// Shared helpers for the Proven web pages. No dependencies.
+// Shared helpers for the Alfie web pages. No dependencies.
 (function () {
-  const TOKEN_KEY = "proven.token";
-  const USER_KEY = "proven.user";
+  const TOKEN_KEY = "alfie.token";
+  const USER_KEY = "alfie.user";
 
   function getToken() { return localStorage.getItem(TOKEN_KEY) || ""; }
   function setToken(t) { localStorage.setItem(TOKEN_KEY, (t || "").trim()); }
@@ -96,5 +96,5 @@
     });
   }
 
-  window.Proven = { api, esc, money, when, sevChip, leanBadge, certIds, list, param, getToken, setToken, getUser, setUser, tokenBar };
+  window.Alfie = { api, esc, money, when, sevChip, leanBadge, certIds, list, param, getToken, setToken, getUser, setUser, tokenBar };
 })();

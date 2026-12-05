@@ -22,4 +22,4 @@ if [ -n "${CODESPACE_NAME:-}" ]; then
 fi
 [ "${1:-}" = "--install-only" ] && exit 0
 .venv/bin/python scripts/seed_demo.py
-exec .venv/bin/uvicorn proven.app:app --host 0.0.0.0 --port 8000
+exec .venv/bin/uvicorn alfie.app:app --host 0.0.0.0 --port 8000

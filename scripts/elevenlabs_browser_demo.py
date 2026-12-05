@@ -22,8 +22,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from proven import config  # noqa: E402
-from proven.core import store  # noqa: E402
+from alfie import config  # noqa: E402
+from alfie.core import store  # noqa: E402
 from setup_elevenlabs_agent import API, FIRST_MESSAGE, SYSTEM_PROMPT, agent_body, headers, tool_configs  # noqa: E402
 
 

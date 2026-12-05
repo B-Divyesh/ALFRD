@@ -27,7 +27,7 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from proven import config  # noqa: E402
+from alfie import config  # noqa: E402
 
 API = "https://api.elevenlabs.io/v1"
 
@@ -119,7 +119,7 @@ def agent_body(tool_ids: list[str], post_call_webhook_id: str = "") -> dict:
         platform["workspace_overrides"] = {"webhooks": {"post_call_webhook_id": post_call_webhook_id, "events": ["transcript"]}}
     return {
         "name": "Keane & Keith - Alfie",
-        "tags": ["proven", "hackathon"],
+        "tags": ["alfie", "hackathon"],
         "conversation_config": {
             "agent": {
                 "first_message": FIRST_MESSAGE,

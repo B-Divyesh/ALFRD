@@ -146,13 +146,13 @@
     }
     $("submit").disabled = true;
     try {
-      const out = await Proven.api("/api/connect", { method: "POST", body });
-      Proven.setUser(out.user_id);
+      const out = await Alfie.api("/api/connect", { method: "POST", body });
+      Alfie.setUser(out.user_id);
       $("code").textContent = out.connect_code;
       const link = out.telegram_link || "";
       $("tg").innerHTML = link.startsWith("http")
-        ? `<a class="btn secondary" href="${Proven.esc(link)}" target="_blank" rel="noopener">Link Telegram</a>`
-        : `<span class="muted">${Proven.esc(link)}</span>`;
+        ? `<a class="btn secondary" href="${Alfie.esc(link)}" target="_blank" rel="noopener">Link Telegram</a>`
+        : `<span class="muted">${Alfie.esc(link)}</span>`;
       $("dash").href = "dashboard.html?user=" + encodeURIComponent(out.user_id);
       form.classList.add("hidden");
       $("done").classList.remove("hidden");

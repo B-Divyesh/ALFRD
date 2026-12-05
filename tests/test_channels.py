@@ -8,11 +8,11 @@ import urllib.parse
 import httpx
 import pytest
 
-from proven import config
-from proven.channels import base as channels
-from proven.channels import voice
-from proven.core import store
-from proven.core.models import CallBrief, Link
+from alfie import config
+from alfie.channels import base as channels
+from alfie.channels import voice
+from alfie.core import store
+from alfie.core.models import CallBrief, Link
 
 CRED_VARS = [
     "TELEGRAM_BOT_TOKEN", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_WHATSAPP_FROM", "TWILIO_VOICE_FROM",
@@ -24,7 +24,7 @@ CRED_VARS = [
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("PUBLIC_BASE_URL", "https://proven.example")
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://alfie.example")
     monkeypatch.setenv("API_TOKEN", "test-token")
     for v in CRED_VARS:
         monkeypatch.setenv(v, "")
@@ -107,7 +107,7 @@ def test_telegram_live_send_with_buttons(env):
     rec = mock(lambda r: httpx.Response(200, json={"ok": True, "result": {"message_id": 77}}))
     res = run(channels.send(
         "telegram", "4242", "Shall I send it?",
-        links=[Link("Open", "https://proven.example/app/event.html?id=e1"), Link("Local", "http://localhost:8000/x")],
+        links=[Link("Open", "https://alfie.example/app/event.html?id=e1"), Link("Local", "http://localhost:8000/x")],
         buttons=[("Yes, go ahead", "confirm:tsk_abc"), ("No", "decline:tsk_abc")],
     ))
     assert res.ok and not res.dry_run and res.provider_id == "77"
@@ -117,7 +117,7 @@ def test_telegram_live_send_with_buttons(env):
     assert body["chat_id"] == "4242"
     kb = body["reply_markup"]["inline_keyboard"]
     assert kb[0] == [{"text": "Yes, go ahead", "callback_data": "confirm:tsk_abc"}, {"text": "No", "callback_data": "decline:tsk_abc"}]
-    assert {"text": "Open", "url": "https://proven.example/app/event.html?id=e1"} in [b for row in kb for b in row]
+    assert {"text": "Open", "url": "https://alfie.example/app/event.html?id=e1"} in [b for row in kb for b in row]
     assert all("localhost" not in b.get("url", "") for row in kb for b in row)  # telegram rejects localhost URL buttons
     assert "Local: http://localhost:8000/x" in body["text"]
 
@@ -201,7 +201,7 @@ def test_twilio_voice_fallback(env):
     form = urllib.parse.parse_qs(rec.requests[0].content.decode())
     assert "Twiml" not in form and "Method" not in form  # trial accounts reject both
     token = form["Url"][0].rsplit("/", 1)[-1]
-    from proven.core import store
+    from alfie.core import store
 
     twiml = store.one("SELECT twiml FROM twiml_docs WHERE token=?", (token,))["twiml"]
     assert "<Gather" in twiml and 'input="speech dtmf"' in twiml and "voice-gather?event_id=evt_2" in twiml

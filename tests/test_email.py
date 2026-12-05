@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parent.parent
-SYNC = {"X-Proven-Sync": "1"}
+SYNC = {"X-Alfie-Sync": "1"}
 AUTH = {"Authorization": "Bearer test-token"}
 
 
@@ -20,20 +20,20 @@ AUTH = {"Authorization": "Bearer test-token"}
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("PACK_DIR", str(ROOT / "data" / "pack"))
-    monkeypatch.setenv("PUBLIC_BASE_URL", "https://proven.example")
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://alfie.example")
     monkeypatch.setenv("API_TOKEN", "test-token")
     for v in ("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "EMAIL_FROM", "EMAIL_FROM_NAME", "DRY_RUN",
               "TELEGRAM_BOT_TOKEN", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "LINQ_API_KEY", "ELEVENLABS_API_KEY",
               "DEVIN_API_KEY", "LIVE_ALLOWLIST"):
         monkeypatch.setenv(v, "")
-    from proven import config
+    from alfie import config
 
     config.reload_settings()
-    import proven.agent.demo  # noqa: F401  (register their tables before init_db)
-    import proven.agent.intake  # noqa: F401
-    import proven.storage.files  # noqa: F401
-    from proven.channels import email as email_channel
-    from proven.core import store
+    import alfie.agent.demo  # noqa: F401  (register their tables before init_db)
+    import alfie.agent.intake  # noqa: F401
+    import alfie.storage.files  # noqa: F401
+    from alfie.channels import email as email_channel
+    from alfie.core import store
 
     store.init_db()
     email_channel.ensure_column()
@@ -73,13 +73,13 @@ class FakeSMTP:
 
 
 def _outbox():
-    from proven.core import store
+    from alfie.core import store
 
     return store.rows("SELECT * FROM outbox ORDER BY created")
 
 
 def test_dry_run_send_records_outbox(env):
-    from proven.channels import base
+    from alfie.channels import base
 
     assert "email" in base.CHANNELS and not base.configured("email")
     r = asyncio.run(base.send("email", "helen.carter@mailbox.test", "Put aside £6,979.11 by 31 January.\nDetails below."))
@@ -89,7 +89,7 @@ def test_dry_run_send_records_outbox(env):
 
 
 def test_configured_send_builds_mime_with_attachment(env, tmp_path):
-    from proven.channels import base
+    from alfie.channels import base
 
     env.setenv("SMTP_HOST", "smtp.example.test")
     env.setenv("SMTP_USER", "alfie@keaneandkeith.test")
@@ -99,7 +99,7 @@ def test_configured_send_builds_mime_with_attachment(env, tmp_path):
     pdf = tmp_path / "statement.pdf"
     pdf.write_bytes(b"%PDF-1.4 test")
     r = asyncio.run(base.send("email", "helen.carter@mailbox.test", "Your October statement\nIt reconciles to the bank.",
-                              attachments=[pdf, "https://proven.example/s/abc"]))
+                              attachments=[pdf, "https://alfie.example/s/abc"]))
     assert r.ok and not r.dry_run and r.provider_id.startswith("<")
     assert ("connect", "smtp.example.test", 587) in FakeSMTP.steps and ("starttls",) in FakeSMTP.steps
     assert ("login", "alfie@keaneandkeith.test") in FakeSMTP.steps
@@ -109,13 +109,13 @@ def test_configured_send_builds_mime_with_attachment(env, tmp_path):
     atts = list(msg.iter_attachments())
     assert len(atts) == 1 and atts[0].get_filename() == "statement.pdf" and atts[0].get_content_type() == "application/pdf"
     body = msg.get_body(preferencelist=("plain",)).get_content()
-    assert "It reconciles to the bank." in body and "https://proven.example/s/abc" in body
+    assert "It reconciles to the bank." in body and "https://alfie.example/s/abc" in body
     row = _outbox()[-1]
     assert row["channel"] == "email" and row["ok"] == 1 and row["dry_run"] == 0
 
 
 def test_send_failure_is_returned_not_raised(env):
-    from proven.channels import base
+    from alfie.channels import base
 
     env.setenv("SMTP_HOST", "smtp.example.test")
     env.setenv("SMTP_USER", "alfie@keaneandkeith.test")
@@ -131,7 +131,7 @@ def test_send_failure_is_returned_not_raised(env):
 
 
 def test_strip_quoted_and_subject():
-    from proven.channels import email as email_channel
+    from alfie.channels import email as email_channel
 
     text = "YES 7F2K9A\n\nOn Sat, 5 Dec 2026 at 13:10, Alfie <alfie@kk.test> wrote:\n> Shall I go ahead?\n> Reply YES 7F2K9A"
     assert email_channel.strip_quoted(text) == "YES 7F2K9A"
@@ -142,7 +142,7 @@ def test_strip_quoted_and_subject():
 
 
 def _app():
-    from proven.api import webhooks
+    from alfie.api import webhooks
 
     app = FastAPI()
     app.include_router(webhooks.router)
@@ -157,7 +157,7 @@ def test_inbound_hi_gets_the_menu_by_email(env):
     assert r.status_code == 200 and r.json()["ok"]
     rows = [o for o in _outbox() if o["channel"] == "email"]
     assert rows and rows[-1]["to_addr"] == "helen.carter@mailbox.test" and "Pick something to try" in rows[-1]["body"]
-    from proven.core import store
+    from alfie.core import store
 
     inbox = store.rows("SELECT channel, sender, text, user_id FROM inbox")
     assert inbox[-1] == {"channel": "email", "sender": "helen.carter@mailbox.test", "text": "hi", "user_id": "h"}
@@ -168,7 +168,7 @@ def test_inbound_auth_and_attachments(env, tmp_path):
     assert c.post("/webhooks/email", headers={"Authorization": "Bearer nope"}, json={"from": "a@b.test", "text": "hi"}).status_code == 401
     assert c.post("/webhooks/email", json={"from": "a@b.test", "text": "hi"}).status_code == 401
     assert c.post("/webhooks/email?token=test-token", headers=SYNC, json={"subject": "no sender"}).json().get("ignored")
-    from proven.channels import email as email_channel
+    from alfie.channels import email as email_channel
 
     sender, text, media, raw = email_channel.parse_inbound({
         "from": "helen.carter@mailbox.test", "subject": "Fwd: November statement", "text": "",
@@ -181,7 +181,7 @@ def test_inbound_auth_and_attachments(env, tmp_path):
 
 
 def test_address_for_and_lookup(env):
-    from proven.core import dispatch
+    from alfie.core import dispatch
 
     user = dispatch.find_user_by_address("email", "HELEN.CARTER@mailbox.test")
     assert user and user["id"] == "h"
@@ -192,8 +192,8 @@ def test_address_for_and_lookup(env):
 
 
 def test_connect_and_patch_accept_email(env):
-    from proven.api import connect_routes
-    from proven.core import dispatch
+    from alfie.api import connect_routes
+    from alfie.core import dispatch
 
     app = FastAPI()
     app.include_router(connect_routes.router)

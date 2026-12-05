@@ -19,9 +19,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from proven.channels import base as channels  # noqa: E402
-from proven.core import store  # noqa: E402
-from proven.core.models import CallBrief, Link  # noqa: E402
+from alfie.channels import base as channels  # noqa: E402
+from alfie.core import store  # noqa: E402
+from alfie.core.models import CallBrief, Link  # noqa: E402
 
 
 async def main() -> None:

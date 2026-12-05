@@ -13,17 +13,17 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from proven import config
-from proven.core import store
+from alfie import config
+from alfie.core import store
 
-SYNC = {"X-Proven-Sync": "1"}
+SYNC = {"X-Alfie-Sync": "1"}
 AUTH = {"Authorization": "Bearer test-token"}
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("PUBLIC_BASE_URL", "https://proven.example")
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://alfie.example")
     monkeypatch.setenv("API_TOKEN", "test-token")
     for v in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN",
               "TWILIO_WHATSAPP_FROM", "TWILIO_VOICE_FROM", "ELEVENLABS_API_KEY", "ELEVENLABS_AGENT_ID",
@@ -34,19 +34,19 @@ def client(tmp_path, monkeypatch):
 
     # Stub the agent layer so these tests only exercise the webhook -> dispatch path.
     calls: list = []
-    stub = types.ModuleType("proven.agent.orchestrator")
+    stub = types.ModuleType("alfie.agent.orchestrator")
 
     async def answer(user, msg):
         calls.append((user["id"], msg.channel, msg.text, msg.media))
         return "stub reply"
 
     stub.answer = answer
-    monkeypatch.setitem(sys.modules, "proven.agent.orchestrator", stub)
-    import proven.agent as agent_pkg
+    monkeypatch.setitem(sys.modules, "alfie.agent.orchestrator", stub)
+    import alfie.agent as agent_pkg
 
     monkeypatch.setattr(agent_pkg, "orchestrator", stub, raising=False)
 
-    from proven.api import webhooks
+    from alfie.api import webhooks
 
     app = FastAPI()
     app.include_router(webhooks.router)
@@ -178,7 +178,7 @@ def test_whatsapp_signature(client, monkeypatch):
     assert bad.status_code == 403
     from twilio.request_validator import RequestValidator
 
-    sig = RequestValidator("twauth").compute_signature("https://proven.example/webhooks/twilio/whatsapp", params)
+    sig = RequestValidator("twauth").compute_signature("https://alfie.example/webhooks/twilio/whatsapp", params)
     good = client.post("/webhooks/twilio/whatsapp", data=params, headers={**SYNC, "X-Twilio-Signature": sig})
     assert good.status_code == 200 and len(client.calls) == 1
 

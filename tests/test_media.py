@@ -28,18 +28,18 @@ def _duration(p: Path) -> float:
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("PACK_DIR", str(PACK))
-    monkeypatch.setenv("PUBLIC_BASE_URL", "https://proven.example")
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://alfie.example")
     monkeypatch.setenv("ELEVENLABS_API_KEY", "")
     monkeypatch.setenv("ELEVENLABS_VOICE_ID", "")
-    from proven import config
+    from alfie import config
 
     config.reload_settings()
-    from proven.core import store
-    import proven.docs.generate  # noqa: F401  (registers tables)
-    import proven.storage.files  # noqa: F401
+    from alfie.core import store
+    import alfie.docs.generate  # noqa: F401  (registers tables)
+    import alfie.storage.files  # noqa: F401
 
     store.init_db()
-    from proven.media import tts, video
+    from alfie.media import tts, video
 
     silent = _silent_mp3(tmp_path / "silent.mp3")
     monkeypatch.setattr(tts, "synthesize", lambda text, voice_id=None: silent)
@@ -49,13 +49,13 @@ def env(tmp_path, monkeypatch):
 
 
 def _lean():
-    from proven.verify import lean_bridge
+    from alfie.verify import lean_bridge
 
     return lean_bridge.lean_available()
 
 
 def test_available_lists_both():
-    from proven.media import explainers
+    from alfie.media import explainers
 
     kinds = {k["kind"] for k in explainers.available()}
     assert kinds == {"october_payout", "chancellor_2027"}
@@ -65,11 +65,11 @@ def test_available_lists_both():
 def test_build_renders_verified_video_and_excel(env, kind):
     if not _lean():
         pytest.skip("lean not installed")
-    from proven.media import explainers
+    from alfie.media import explainers
 
     res = explainers.build(kind)
     assert res["gate"]["ok"] and res["proofs"]["all_verified"]
-    assert res["video_url"].startswith("https://proven.example/s/") and res["excel_url"].startswith("https://proven.example/s/")
+    assert res["video_url"].startswith("https://alfie.example/s/") and res["excel_url"].startswith("https://alfie.example/s/")
     assert Path(res["video_path"]).exists() and _duration(Path(res["video_path"])) > 2
     assert len(res["script"]) <= 650 and res["voice"] is True
     again = explainers.build(kind)
@@ -77,8 +77,8 @@ def test_build_renders_verified_video_and_excel(env, kind):
 
 
 def test_october_figures_come_from_the_statement(env):
-    from proven.engine.proofs import Proofs
-    from proven.media import explainers
+    from alfie.engine.proofs import Proofs
+    from alfie.media import explainers
 
     spec = explainers.BUILDERS["october_payout"](Proofs())
     steps = spec["scenes"][1]["steps"]
@@ -89,7 +89,7 @@ def test_october_figures_come_from_the_statement(env):
 def test_gate_failure_refuses_to_render(env, monkeypatch):
     if not _lean():
         pytest.skip("lean not installed")
-    from proven.media import explainers
+    from alfie.media import explainers
 
     def bad(proofs):
         proofs.add("x", "sum", {"label": "x", "items_p": [100, 200]}, {"total_p": 300})
@@ -104,7 +104,7 @@ def test_gate_failure_refuses_to_render(env, monkeypatch):
 def test_silent_video_when_tts_unavailable(env, monkeypatch):
     if not _lean():
         pytest.skip("lean not installed")
-    from proven.media import explainers, tts
+    from alfie.media import explainers, tts
 
     def unavailable(text, voice_id=None):
         raise tts.TTSUnavailable("no key")
@@ -118,10 +118,10 @@ def test_tts_calls_elevenlabs_once_and_caches(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "d"))
     monkeypatch.setenv("ELEVENLABS_API_KEY", "test-key")
     monkeypatch.setenv("ELEVENLABS_VOICE_ID", "voice123")
-    from proven import config
+    from alfie import config
 
     config.reload_settings()
-    from proven.media import tts
+    from alfie.media import tts
 
     mp3 = _silent_mp3(tmp_path / "s.mp3", 1).read_bytes()
     calls = []
@@ -144,10 +144,10 @@ def test_tts_unavailable_without_key(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "d"))
     monkeypatch.setenv("ELEVENLABS_API_KEY", "")
     monkeypatch.setenv("ELEVENLABS_VOICE_ID", "v")
-    from proven import config
+    from alfie import config
 
     config.reload_settings()
-    from proven.media import tts
+    from alfie.media import tts
 
     with pytest.raises(tts.TTSUnavailable):
         tts.synthesize("hi")

@@ -7,11 +7,11 @@ from datetime import date
 
 import pytest
 
-from proven import config
-from proven.core import store
-from proven.core.models import SendResult
-from proven.monitor import rules_watch, scheduler
-from proven.rules import uk_tax
+from alfie import config
+from alfie.core import store
+from alfie.core.models import SendResult
+from alfie.monitor import rules_watch, scheduler
+from alfie.rules import uk_tax
 
 
 @pytest.fixture()
@@ -22,7 +22,7 @@ def env(monkeypatch, tmp_path):
     store.init_db()
 
     sent: list[dict] = []
-    fake = types.ModuleType("proven.channels.base")
+    fake = types.ModuleType("alfie.channels.base")
 
     async def send(channel, to, text, links=None, buttons=None, attachments=None, event_id=""):
         sent.append({"channel": channel, "to": to, "text": text, "event_id": event_id})
@@ -33,10 +33,10 @@ def env(monkeypatch, tmp_path):
         return SendResult(ok=True, channel="voice", to=brief.to_number, dry_run=True)
 
     fake.send, fake.place_call = send, place_call
-    import proven.channels
+    import alfie.channels
 
-    monkeypatch.setitem(sys.modules, "proven.channels.base", fake)
-    monkeypatch.setattr(proven.channels, "base", fake, raising=False)
+    monkeypatch.setitem(sys.modules, "alfie.channels.base", fake)
+    monkeypatch.setattr(alfie.channels, "base", fake, raising=False)
 
     with store.db() as conn:
         for uid, sub in (("u_helen", 1), ("u_quiet", 0)):
@@ -75,7 +75,7 @@ async def test_first_sight_then_change_notifies_subscribers(env):
     s3 = await rules_watch.check_sources([URL], fetch=make_fetch(pages))
     assert len(s3["changed"]) == 1 and s3["changed"][0]["notified"] == 1
     assert [m["to"] for m in sent] == ["chat-u_helen"]  # unsubscribed user not told
-    assert "Proven.financeCredit" in sent[0]["text"]
+    assert "Alfie.financeCredit" in sent[0]["text"]
     assert rules_watch.sources_needing_review() == [URL]
     ev = store.one("SELECT * FROM events WHERE kind='rule_change'")
     assert ev and ev["user_id"] == "u_helen"
@@ -99,7 +99,7 @@ async def test_upcoming_changes_announced_once(env):
     r1 = await rules_watch.announce_upcoming(date(2026, 12, 5))
     assert r1["upcoming"] == 3
     texts = [m["text"] for m in sent]
-    assert any("22%" in t and "already encodes" in t and "Proven.y2027_28.propBasicBp" in t for t in texts)
+    assert any("22%" in t and "already encodes" in t and "Alfie.y2027_28.propBasicBp" in t for t in texts)
     n = len(sent)
     await rules_watch.announce_upcoming(date(2026, 12, 5))
     assert len(sent) == n  # deduplicated per user

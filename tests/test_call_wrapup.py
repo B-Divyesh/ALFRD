@@ -13,16 +13,16 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("PACK_DIR", str(root / "data" / "pack"))
     monkeypatch.setenv("DRY_RUN", "1")
-    monkeypatch.setenv("PUBLIC_BASE_URL", "https://proven.example")
-    from proven import config
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://alfie.example")
+    from alfie import config
 
     config.reload_settings()
-    import proven.agent.demo  # noqa: F401
-    import proven.agent.intake  # noqa: F401
-    import proven.agent.orchestrator  # noqa: F401  (registers send_client_message)
-    import proven.storage.files  # noqa: F401
-    from proven.core import dispatch, store
-    from proven.core.models import Event, Severity
+    import alfie.agent.demo  # noqa: F401
+    import alfie.agent.intake  # noqa: F401
+    import alfie.agent.orchestrator  # noqa: F401  (registers send_client_message)
+    import alfie.storage.files  # noqa: F401
+    from alfie.core import dispatch, store
+    from alfie.core.models import Event, Severity
 
     store.init_db()
     with store.db() as conn:
@@ -39,13 +39,13 @@ def world(tmp_path, monkeypatch):
 
 
 def _bodies():
-    from proven.core import store
+    from alfie.core import store
 
     return [(r["to_addr"], r["body"]) for r in store.rows("SELECT to_addr, body FROM outbox WHERE channel='whatsapp' ORDER BY created")]
 
 
 def test_yes_on_the_call_sends_everything_once(world):
-    from proven.core import dispatch, store
+    from alfie.core import dispatch, store
 
     event_id, task_id = world
     before = len(_bodies())
@@ -62,7 +62,7 @@ def test_yes_on_the_call_sends_everything_once(world):
 
 
 def test_no_decision_leaves_it_open_with_a_code(world):
-    from proven.core import dispatch, store
+    from alfie.core import dispatch, store
 
     event_id, task_id = world
     before = len(_bodies())

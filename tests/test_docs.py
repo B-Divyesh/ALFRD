@@ -5,9 +5,9 @@ import io
 
 import pytest
 
-from proven import config
-from proven.core import store
-from proven.docs import generate as g
+from alfie import config
+from alfie.core import store
+from alfie.docs import generate as g
 
 
 @pytest.fixture()
@@ -15,7 +15,7 @@ def tmp_data(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("PUBLIC_BASE_URL", "http://test.local")
     config.reload_settings()
-    import proven.storage.files  # noqa: F401  (registers its tables)
+    import alfie.storage.files  # noqa: F401  (registers its tables)
 
     store.init_db()
     yield tmp_path
@@ -151,7 +151,7 @@ def test_ragged_rows_do_not_crash():
 
 
 def test_create_and_store_returns_share_url(tmp_data):
-    from proven.storage import files
+    from alfie.storage import files
 
     row = g.create_and_store("org_abc", "xlsx", g.spec_from_dict(SPEC_DICT), client="carter", folder="advice")
     assert row["share_url"].startswith("http://test.local/s/")
