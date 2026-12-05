@@ -63,3 +63,19 @@ def test_prepared_then_one_approval(world):
     asyncio.run(dispatch.handle_inbound(InboundMessage("web", "h", "file my quarterly update")))
     assert store.one("SELECT count(*) AS n FROM filings")["n"] == 1
     assert store.one("SELECT count(*) AS n FROM tasks WHERE kind='approve_filing'")["n"] == 1
+
+
+def test_filing_follows_hmrc_obligations_and_lists_deadlines(world):
+    from datetime import date
+
+    from alfie.core import dispatch
+    from alfie.core.models import InboundMessage
+    from alfie.engine import filing
+
+    ob = filing.next_open("carter", date(2026, 12, 5))
+    assert ob["periodEndDate"] == "2027-01-05" and ob["dueDate"] == "2027-02-07" and not ob["overdue"]
+    f = filing.prepare("carter", "o")
+    assert f["payload"]["businessId"] == "XPIS90012345952" and f["obligations_source"].endswith("mtd-it-obligations-carter.json")
+    assert f["hmrc_received"][-1] == {"period_end": "2026-10-05", "received": "2026-11-06"}
+    reply = asyncio.run(dispatch.handle_inbound(InboundMessage("web", "h", "what deadlines do I have coming up?")))
+    assert "received by HMRC on 6 Nov 2026" in reply and "open, due 7 Feb 2027" in reply and "£6,979.11 due 31 Jan 2027" in reply

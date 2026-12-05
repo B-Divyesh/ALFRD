@@ -16,6 +16,7 @@ client gets it the moment the accountant taps Approve.
 from __future__ import annotations
 
 import asyncio
+from datetime import date
 import functools
 import logging
 import os
@@ -33,6 +34,7 @@ log = logging.getLogger("alfie.agent")
 SUPPORTED = {"carter"}
 
 INTENTS: list[tuple[str, re.Pattern]] = [
+    ("deadlines", re.compile(r"\b(deadlines?|what('s| is) due|due dates?|obligations?|when (is|are) .* due)\b", re.I)),
     ("file", re.compile(r"\b(file|filing|submit)\b.*\b(update|return|quarter\w*|mtd|hmrc|tax)\b|\bdo my (filing|return)\b", re.I)),
     ("share", re.compile(r"\b(share|send)\b.*\b(team|org|everyone|colleagues?)\b", re.I)),
     ("document", re.compile(r"\b(spreadsheet|excel|xlsx|workbook|deck|powerpoint|pptx|slides?|word|docx|pdf|report|document)\b", re.I)),
@@ -210,6 +212,8 @@ async def answer(user: dict[str, Any], msg: InboundMessage) -> str:
             return await _advise(user, msg)
         if intent == "file":
             return await _file(user, msg)
+        if intent == "deadlines":
+            return await _deadlines(user, msg)
         if intent == "close":
             c = await asyncio.to_thread(cached, "close", client)
             doc = await asyncio.to_thread(make_document, user, "close", "xlsx")
@@ -295,6 +299,10 @@ async def _file(user: dict[str, Any], msg: InboundMessage) -> str:
                f"mortgage interest {fmt_p(f['finance_costs_p'])}")
     when = (f"It can't be sent before the period ends on {f['period_to']:%-d %B}; it's due by {f['due']:%-d %B %Y}, "
             "and I'll refresh it when December's statement arrives.")
+    if f.get("obligation"):
+        last = f["hmrc_received"][-1] if f["hmrc_received"] else None
+        when += (" HMRC's record shows this update as open"
+                 + (f" and the last one received on {date.fromisoformat(last['received']):%-d %B}" if last and last.get("received") else "") + ".")
     approver = _accountant_for(user) or user
     ev = Event(kind="close", client=client, audience="accountant", severity=Severity.NORMAL,
                title=f"Quarterly update ready for your approval - {user['name'] if approver is not user else client}",
@@ -307,6 +315,26 @@ async def _file(user: dict[str, Any], msg: InboundMessage) -> str:
     who = "Fiona just needs to approve it" if approver is not user else "It just needs your approval (sent separately)"
     return await _reply(user, msg, f"Your quarterly update for HMRC is prepared: {figures}. {f['proved']}/{f['claims']} figures proved in Lean. "
                                    f"{who}. {when}", links)
+
+
+async def _deadlines(user: dict[str, Any], msg: InboundMessage) -> str:
+    """What is due and when, from HMRC's obligations record and last year's computation."""
+    from alfie.engine import filing
+
+    client = user.get("client") or "carter"
+    today = date(2026, 12, 5)
+    obs = filing.obligations(client)
+    lines = []
+    for d in obs["details"]:
+        end, due = date.fromisoformat(d["periodEndDate"]), date.fromisoformat(d["dueDate"])
+        if d.get("status") == "fulfilled":
+            lines.append(f"- Quarterly update to {end:%-d %b %Y}: received by HMRC on {date.fromisoformat(d['receivedDate']):%-d %b %Y}")
+        else:
+            lines.append(f"- Quarterly update to {end:%-d %b %Y}: open, due {due:%-d %b %Y}" + (" - OVERDUE" if due < today else ""))
+    a = await asyncio.to_thread(cached, "advise", client)
+    lines.append(f"- Self Assessment payment: {fmt_p(a['jan_2027_total_p'])} due 31 Jan 2027, then {fmt_p(a['jul_2027_poa_p'])} on 31 Jul 2027")
+    text = "Here's what's due, from HMRC's record for you:\n" + "\n".join(lines) + "\nSay 'file my quarterly update' and I'll prepare the open one."
+    return await _reply(user, msg, text)
 
 
 def action_approve_filing(payload: dict[str, Any]) -> str:
