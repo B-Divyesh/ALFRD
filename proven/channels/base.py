@@ -52,6 +52,11 @@ def render_text(text: str, links: list[Link] | None = None) -> str:
     return body
 
 
+def _normalise_number(value: str) -> str:
+    """Compare numbers by digits only, so '+44 7485 054351' matches '+447485054351'."""
+    return "".join(ch for ch in (value or "") if ch.isdigit())
+
+
 def record(
     channel: str,
     to: str,
@@ -155,6 +160,18 @@ async def place_call(brief: CallBrief) -> SendResult:
         err = "no phone number for recipient"
         record("voice", to, script, payload, dry_run=False, ok=False, error=err, event_id=brief.event_id)
         return SendResult(ok=False, channel="voice", to=to, error=err)
+    # Hard limit: only the operator's own numbers can ring. Widened only by setting
+    # TWILIO_VOICE_ALLOWED_TO deliberately, so a client or accountant can never be dialled by accident.
+    allowed = config.settings.voice_allowed_numbers
+    if allowed and _normalise_number(to) not in {_normalise_number(a) for a in allowed}:
+        err = (
+            f"blocked: outbound calls are limited to {', '.join(sorted(allowed))}; "
+            "set TWILIO_VOICE_ALLOWED_TO to dial anyone else"
+        )
+        log.warning("call blocked to %s: %s", to, err)
+        record("voice", to, script, payload, dry_run=False, ok=False, error=err, event_id=brief.event_id)
+        store.audit("voice", "call_blocked", {"to": to, "event": brief.event_id, "reason": err})
+        return SendResult(ok=False, channel="voice", to=to, error=err)
     if force_dry_run() or not (configured("elevenlabs_call") or configured("twilio_call")):
         record("voice", to, script, payload, dry_run=True, ok=True, event_id=brief.event_id)
         return SendResult(ok=True, channel="voice", to=to, dry_run=True)
@@ -166,9 +183,12 @@ async def place_call(brief: CallBrief) -> SendResult:
             provider_id, extra = await voice.call_twilio(brief)
             payload["provider"] = {"via": "twilio", **extra}
         record("voice", to, script, payload, dry_run=False, ok=True, provider_id=provider_id, event_id=brief.event_id)
+        store.audit("voice", "call_placed", {"to": to, "event": brief.event_id, "provider_id": provider_id,
+                                             "via": payload["provider"].get("via")})
         return SendResult(ok=True, channel="voice", to=to, provider_id=provider_id)
     except Exception as e:
         err = f"{type(e).__name__}: {e}"
         log.warning("call to %s failed: %s", to, err)
         record("voice", to, script, payload, dry_run=False, ok=False, error=err[:1000], event_id=brief.event_id)
+        store.audit("voice", "call_failed", {"to": to, "event": brief.event_id, "error": err[:500]})
         return SendResult(ok=False, channel="voice", to=to, error=err)

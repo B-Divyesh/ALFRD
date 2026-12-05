@@ -42,6 +42,13 @@ class Settings:
     twilio_auth_token: str = field(default_factory=lambda: _env("TWILIO_AUTH_TOKEN"))
     twilio_whatsapp_from: str = field(default_factory=lambda: _env("TWILIO_WHATSAPP_FROM"))
     twilio_voice_from: str = field(default_factory=lambda: _env("TWILIO_VOICE_FROM"))
+    # Outbound calls go to the operator (Lewis) only until he widens this list.
+    twilio_voice_operator: str = field(default_factory=lambda: _env("TWILIO_VOICE_OPERATOR", "+447485054351"))
+    twilio_voice_allowed_to: str = field(default_factory=lambda: _env("TWILIO_VOICE_ALLOWED_TO"))
+    twilio_voice_audio: str = field(default_factory=lambda: _env("TWILIO_VOICE_AUDIO"))
+    # webhook = Twilio pushes to /webhooks/twilio-whatsapp; poll = we read the Messages API
+    whatsapp_inbound: str = field(default_factory=lambda: _env("WHATSAPP_INBOUND", "poll"))
+    whatsapp_poll_seconds: str = field(default_factory=lambda: _env("WHATSAPP_POLL_SECONDS", "5"))
 
     elevenlabs_api_key: str = field(default_factory=lambda: _env("ELEVENLABS_API_KEY"))
     elevenlabs_agent_id: str = field(default_factory=lambda: _env("ELEVENLABS_AGENT_ID"))
@@ -54,6 +61,12 @@ class Settings:
 
     devin_api_key: str = field(default_factory=lambda: _env("DEVIN_API_KEY"))
     devin_api_base: str = field(default_factory=lambda: _env("DEVIN_API_BASE", "https://api.devin.ai/v1").rstrip("/"))
+
+    @property
+    def voice_allowed_numbers(self) -> set[str]:
+        """Numbers the agent is allowed to dial. Defaults to the operator alone."""
+        raw = self.twilio_voice_allowed_to or self.twilio_voice_operator
+        return {p.strip() for p in raw.replace(",", " ").split() if p.strip()}
 
     @property
     def db_path(self) -> Path:

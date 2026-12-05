@@ -13,6 +13,8 @@ import json
 import logging
 import os
 import time
+
+import httpx
 from decimal import Decimal, InvalidOperation
 from typing import Any, Awaitable
 
@@ -24,7 +26,7 @@ from proven.api.auth import require_token
 from proven.channels import base as channels
 from proven.channels import imessage, telegram, voice, whatsapp
 from proven.core import dispatch, store
-from proven.core.models import InboundMessage
+from proven.core.models import CallBrief, InboundMessage
 
 log = logging.getLogger("proven.webhooks")
 router = APIRouter()
@@ -144,14 +146,48 @@ async def _form_dict(request: Request) -> dict[str, str]:
     return {k: str(v) for k, v in form.items()}
 
 
+def _call_is_ours(call_sid: str) -> bool:
+    """Fallback check when the HMAC does not match (proxied URLs break it):
+    the SID must be a real call on this account, still running, to the operator."""
+    s = config.settings
+    if not (call_sid.startswith("CA") and s.twilio_account_sid and s.twilio_auth_token):
+        return False
+    try:
+        r = httpx.get(
+            f"https://api.twilio.com/2010-04-01/Accounts/{s.twilio_account_sid}/Calls/{call_sid}.json",
+            auth=(s.twilio_account_sid, s.twilio_auth_token), timeout=10,
+        )
+        if r.status_code >= 300:
+            return False
+        call = r.json()
+    except Exception as e:
+        log.warning("call lookup for %s failed: %s", call_sid, e)
+        return False
+    ends = {"queued", "ringing", "in-progress"}
+    operator = "".join(ch for ch in (s.twilio_voice_operator or "") if ch.isdigit())
+    to = "".join(ch for ch in str(call.get("to") or "") if ch.isdigit())
+    return str(call.get("status")) in ends and (not operator or to == operator)
+
+
 def _check_twilio(request: Request, params: dict[str, str]) -> None:
     if not config.settings.twilio_auth_token:
         return
-    if not whatsapp.validate_signature(_public_url(request), params, request.headers.get("x-twilio-signature", "")):
-        raise HTTPException(status_code=403, detail="bad twilio signature")
+    sig = request.headers.get("x-twilio-signature", "")
+    if whatsapp.validate_signature(_public_url(request), params, sig):
+        return
+    # Tunnels and proxies sometimes drop an empty query before signing; accept the bare path too.
+    bare = config.settings.public_base_url + request.url.path
+    if bare != _public_url(request) and whatsapp.validate_signature(bare, params, sig):
+        return
+    call_sid = params.get("CallSid", "")
+    if call_sid and _call_is_ours(call_sid):
+        log.info("twilio signature did not match %s; accepted on live call %s", _public_url(request), call_sid)
+        return
+    raise HTTPException(status_code=403, detail="bad twilio signature")
 
 
 @router.post("/webhooks/twilio/whatsapp")
+@router.post("/webhooks/twilio-whatsapp")
 async def twilio_whatsapp(request: Request):
     params = await _form_dict(request)
     _check_twilio(request, params)
@@ -297,6 +333,48 @@ async def voice_record_decision(request: Request):
 # ----------------------------------------------------------------------------- Twilio voice fallback
 
 
+def _call_brief(event_id: str) -> CallBrief:
+    """What a call says. An event id gives the real case; no id gives the test script."""
+    if not event_id:
+        return CallBrief(
+            to_number="",
+            person_name="Lewis",
+            reason="this is a test of the agent's outbound calling",
+            details="You should hear a short greeting, then this message.",
+            question="If you can hear this, say yes and the line is working.",
+        )
+    event = store.one("SELECT * FROM events WHERE id=?", (event_id,))
+    if not event:
+        return CallBrief(
+            to_number="",
+            person_name="Lewis",
+            reason="a case I can no longer find",
+            details="I could not load the details of the case I am calling about.",
+            question="Say no and I will send the details by message instead.",
+        )
+    payload = store.loads(event["payload"]) or {}
+    data = payload.get("data") or {}
+    user = store.one("SELECT * FROM users WHERE id=?", (event.get("user_id") or "",)) or {}
+    who = user.get("name") or "the client"
+    return CallBrief(
+        to_number=config.settings.twilio_voice_operator,
+        person_name="Lewis",
+        reason=f"something urgent for {who}: {event.get('title') or ''}",
+        details=voice.clip_sentences(data.get("spoken_details") or event.get("body") or "", 2000),
+        question=data.get("spoken_question") or payload.get("proposed_action") or "Can I go ahead?",
+        amount_p=int(event.get("exposure_p") or 0),
+        event_id=event_id,
+    )
+
+
+@router.api_route("/webhooks/twilio/voice/twiml", methods=["GET", "POST"])
+async def twilio_voice_twiml(event_id: str = Query(default="")):
+    """The Url= Twilio fetches when a call connects: greeting mp3, the case, then yes/no."""
+    brief = _call_brief(event_id)
+    store.audit("voice", "twiml_served", {"event": event_id, "audio": voice.greeting_audio_url()})
+    return Response(content=voice.twiml(brief), media_type="application/xml")
+
+
 @router.post("/webhooks/twilio/voice-gather")
 async def twilio_voice_gather(request: Request, event_id: str = Query(default="")):
     params = await _form_dict(request)
@@ -323,6 +401,20 @@ async def twilio_voice_status(request: Request):
 
 
 # ----------------------------------------------------------------------------- outbox
+
+
+@router.get("/api/inbox", dependencies=[Depends(require_token)])
+def list_inbox(limit: int = Query(default=50, ge=1, le=500), channel: str = Query(default="")):
+    sql, params = "SELECT * FROM inbox", []
+    if channel:
+        sql += " WHERE channel=?"
+        params.append(channel)
+    sql += " ORDER BY created DESC LIMIT ?"
+    params.append(limit)
+    out = store.rows(sql, tuple(params))
+    for r in out:
+        r["payload"] = store.loads(r.get("payload"))
+    return JSONResponse(out)
 
 
 @router.get("/api/outbox", dependencies=[Depends(require_token)])

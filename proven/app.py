@@ -46,7 +46,21 @@ async def lifespan(app: FastAPI):
         orchestrator.start_scanner()
     except Exception as e:  # pragma: no cover
         log.warning("client scanner not started: %s", e)
+    poller = None
+    s = config.settings
+    if s.twilio_account_sid and s.twilio_auth_token and s.whatsapp_inbound.lower() != "webhook":
+        try:
+            import asyncio
+
+            from proven.channels import whatsapp_poll
+
+            poller = asyncio.create_task(whatsapp_poll.run())
+            log.info("whatsapp inbound: polling the Messages API")
+        except Exception as e:  # pragma: no cover
+            log.warning("whatsapp poller not started: %s", e)
     yield
+    if poller:
+        poller.cancel()
 
 
 app = FastAPI(title="Proven", version="0.1.0", lifespan=lifespan)
@@ -63,6 +77,11 @@ for mod_name in ROUTERS:
 web_dir = config.ROOT / "web"
 web_dir.mkdir(exist_ok=True)
 app.mount("/app", StaticFiles(directory=web_dir, html=True), name="web")
+
+# TwiML <Play> points at /assets/voice/*.mp3, so the call greeting is served by the same app.
+assets_dir = config.ROOT / "assets"
+assets_dir.mkdir(exist_ok=True)
+app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
 
 
 @app.get("/")

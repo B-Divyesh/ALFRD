@@ -52,6 +52,11 @@
         <ul class="list" id="certs"><li class="empty">No proofs yet.</li></ul>
       </section>
 
+      <section class="card" aria-labelledby="received">
+        <h2 id="received">Received</h2>
+        <ul class="list" id="inbox"><li class="empty">Nothing received yet.</li></ul>
+      </section>
+
       <section class="card" aria-labelledby="sent">
         <h2 id="sent">Sent</h2>
         <ul class="list" id="outbox"><li class="empty">Nothing sent yet.</li></ul>
@@ -170,6 +175,20 @@
     }).join("");
   }
 
+  function renderInbox(data) {
+    const el = $("inbox");
+    let rows = P.list(data);
+    const u = userObj();
+    if (u) {
+      const addrs = [u.telegram_chat_id, u.whatsapp, u.imessage, u.phone, u.id].filter(Boolean).map((a) => String(a).replace("whatsapp:", ""));
+      rows = rows.filter((r) => addrs.includes(String(r.sender || "").replace("whatsapp:", "")));
+    }
+    if (!rows.length) { el.innerHTML = '<li class="empty">Nothing received yet.</li>'; return; }
+    el.innerHTML = rows.slice(0, 10).map((r) => `<li>
+      <div class="small"><b>${P.esc(r.channel)}</b> \u2190 ${P.esc(String(r.sender || "").replace("whatsapp:", ""))} <span class="muted">${P.when(r.created)}</span></div>
+      <div class="small" style="white-space:pre-wrap">${P.esc(String(r.text || "").slice(0, 280))}</div></li>`).join("");
+  }
+
   function renderOutbox(data) {
     const el = $("outbox");
     let rows = P.list(data);
@@ -179,10 +198,22 @@
       rows = rows.filter((r) => addrs.includes(String(r.to_addr || r.to || "").replace("whatsapp:", "")));
     }
     if (!rows.length) { el.innerHTML = '<li class="empty">Nothing sent yet.</li>'; return; }
-    el.innerHTML = rows.slice(0, 10).map((r) => `<li>
+    el.innerHTML = rows.slice(0, 10).map((r) => {
+      // WhatsApp outbound is template-only on the Twilio trial, so a failed row there is
+      // expected state, not an error. Voice scripts are shown in full, never clipped.
+      const failed = r.ok === 0 || r.ok === false;
+      const chip = failed
+        ? (r.channel === "whatsapp"
+            ? '<span class="chip">inbound only (trial)</span>'
+            : '<span class="chip sev-critical">failed</span>')
+        : "";
+      const body = String(r.body || "");
+      const shown = r.channel === "voice" ? body : body.slice(0, 280);
+      return `<li>
       <div class="small"><b>${P.esc(r.channel)}</b> → ${P.esc(r.to_addr || r.to || "")} ${r.dry_run ? '<span class="dry">dry run</span>' : ""}
-      ${r.ok === 0 || r.ok === false ? '<span class="chip sev-critical">failed</span>' : ""} <span class="muted">${P.when(r.created)}</span></div>
-      <div class="small" style="white-space:pre-wrap">${P.esc(String(r.body || "").slice(0, 280))}</div></li>`).join("");
+      ${chip} <span class="muted">${P.when(r.created)}</span></div>
+      <div class="small" style="white-space:pre-wrap">${P.esc(shown)}</div></li>`;
+    }).join("");
   }
 
   async function refresh() {
@@ -192,12 +223,13 @@
       const uid = currentUser();
       const q = uid ? `?user_id=${encodeURIComponent(uid)}` : "";
       const u = userObj();
-      const [evs, tasks, files, certs, outbox] = await Promise.all([
+      const [evs, tasks, files, certs, outbox, inbox] = await Promise.all([
         P.api(`/api/events${q}${q ? "&" : "?"}limit=100`),
         P.api(`/api/tasks${q}`),
         P.api(`/api/files${u ? "?org_id=" + encodeURIComponent(u.org_id) : ""}`, { optional: true }),
         P.api("/api/certificates", { optional: true }).catch(() => null),
         P.api("/api/outbox", { optional: true }).catch(() => null),
+        P.api("/api/inbox", { optional: true }).catch(() => null),
       ]);
       showErr("");
       renderEvents(evs || []);
@@ -205,6 +237,7 @@
       renderFiles(P.list(files));
       renderCerts(certs);
       renderOutbox(outbox);
+      renderInbox(inbox);
       $("updated").textContent = "updated " + new Date().toLocaleTimeString("en-GB");
     } catch (err) {
       showErr(err.status === 401 ? "That API token was rejected. Paste the right one (top right)." : "Couldn't load: " + err.message);

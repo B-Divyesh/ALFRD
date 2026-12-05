@@ -18,6 +18,7 @@ CRED_VARS = [
     "TELEGRAM_BOT_TOKEN", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_WHATSAPP_FROM", "TWILIO_VOICE_FROM",
     "ELEVENLABS_API_KEY", "ELEVENLABS_AGENT_ID", "ELEVENLABS_PHONE_NUMBER_ID", "LINQ_API_KEY", "LINQ_BASE_URL",
     "LINQ_FROM_NUMBER", "DEVIN_API_KEY", "DEVIN_ORG_ID", "DRY_RUN",
+    "TWILIO_VOICE_OPERATOR", "TWILIO_VOICE_ALLOWED_TO", "TWILIO_VOICE_AUDIO",
 ]
 
 
@@ -91,11 +92,28 @@ def test_unknown_channel_and_missing_address_fail_without_raising(env):
 
 
 def test_dry_run_call(env):
+    env.setenv("TWILIO_VOICE_ALLOWED_TO", "+447700900318")
+    config.reload_settings()
     brief = CallBrief("+447700900318", "Helen Carter", "Deposit not protected", "facts", "Can you check?", 248077, "evt_9")
     res = run(channels.place_call(brief))
     assert res.ok and res.dry_run
     row = outbox()[0]
     assert row["channel"] == "voice" and "two thousand four hundred and eighty pounds and seventy-seven pence" in row["body"]
+
+
+def test_calls_are_limited_to_the_operator(env):
+    """Lewis only: a client or accountant number is refused before any provider sees it."""
+    env.setenv("TWILIO_ACCOUNT_SID", "AC123")
+    env.setenv("TWILIO_AUTH_TOKEN", "secret")
+    env.setenv("TWILIO_VOICE_FROM", "+441234567890")
+    env.setenv("TWILIO_VOICE_OPERATOR", "+447485054351")
+    env.setenv("TWILIO_VOICE_ALLOWED_TO", "")
+    config.reload_settings()
+    rec = mock(lambda r: httpx.Response(201, json={"sid": "CA9"}))
+    res = run(channels.place_call(CallBrief("+447700900318", "Helen", "Rescue", "d", "q", 0, "evt_3")))
+    assert not res.ok and "blocked" in res.error and "+447485054351" in res.error
+    assert rec.requests == []
+    assert outbox()[0]["error"].startswith("blocked")
 
 
 # ----------------------------------------------------------------------------- live requests
@@ -174,6 +192,7 @@ def test_elevenlabs_outbound_call(env):
     env.setenv("ELEVENLABS_API_KEY", "xi")
     env.setenv("ELEVENLABS_AGENT_ID", "agent_1")
     env.setenv("ELEVENLABS_PHONE_NUMBER_ID", "phnum_1")
+    env.setenv("TWILIO_VOICE_ALLOWED_TO", "+447700900318")
     config.reload_settings()
     rec = mock(lambda r: httpx.Response(200, json={"success": True, "message": "ok", "conversation_id": "conv_1", "callSid": "CA1"}))
     brief = CallBrief("+447700900318", "Helen Carter", "Deposit not protected", "The facts.", "Can you confirm?", 248077, "evt_7")
@@ -193,13 +212,18 @@ def test_twilio_voice_fallback(env):
     env.setenv("TWILIO_ACCOUNT_SID", "AC123")
     env.setenv("TWILIO_AUTH_TOKEN", "secret")
     env.setenv("TWILIO_VOICE_FROM", "+441234567890")
+    env.setenv("TWILIO_VOICE_ALLOWED_TO", "+447700900318")
     config.reload_settings()
     rec = mock(lambda r: httpx.Response(201, json={"sid": "CA9", "status": "queued"}))
     brief = CallBrief("+447700900318", "Helen", "Reason", "Details & more", "Go ahead?", 1000, "evt_2")
     res = run(channels.place_call(brief))
     assert res.ok and res.provider_id == "CA9"
     form = urllib.parse.parse_qs(rec.requests[0].content.decode())
-    twiml = form["Twiml"][0]
+    # The call is placed with Url= pointing at our own TwiML endpoint, not inline Twiml.
+    assert form["To"] == ["+447700900318"] and form["From"] == ["+441234567890"]
+    assert form["Url"][0].endswith("/webhooks/twilio/voice/twiml?event_id=evt_2")
+    assert set(form) == {"To", "From", "Url"}  # a trial account rejects any extra parameter
+    twiml = voice.twiml(brief)
     assert "<Gather" in twiml and "voice-gather?event_id=evt_2" in twiml and "Details &amp; more" in twiml
 
 
@@ -207,6 +231,7 @@ def test_call_failure_returned(env):
     env.setenv("ELEVENLABS_API_KEY", "xi")
     env.setenv("ELEVENLABS_AGENT_ID", "a")
     env.setenv("ELEVENLABS_PHONE_NUMBER_ID", "p")
+    env.setenv("TWILIO_VOICE_ALLOWED_TO", "+44")
     config.reload_settings()
     mock(lambda r: httpx.Response(422, json={"detail": "bad number"}))
     res = run(channels.place_call(CallBrief("+44", "H", "r", "d", "q", 0, "e")))
@@ -237,3 +262,21 @@ def test_decision_from_speech():
     assert voice.decision_from_speech("Yes please go ahead") == "approve"
     assert voice.decision_from_speech("no, leave it") == "decline"
     assert voice.decision_from_speech("hmm what") == "callback"
+
+
+# ----------------------------------------------------------------------------- spoken yes/no
+
+
+@pytest.mark.parametrize("said,expected", [
+    ("Yes, go ahead.", "approve"),
+    ("yes", "approve"),
+    ("Yeah!", "approve"),
+    ("OK sure", "approve"),
+    ("No, leave it.", "decline"),
+    ("no thanks", "decline"),
+    ("Don't do that", "decline"),
+    ("hmm, what was that", "callback"),
+    ("yesterday", "callback"),
+])
+def test_decision_from_speech_handles_punctuation(said, expected):
+    assert voice.decision_from_speech(said) == expected

@@ -15,6 +15,7 @@ Fallback (ElevenLabs not configured, Twilio is): Twilio Programmable Voice call
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape, quoteattr
 
@@ -92,17 +93,35 @@ def dynamic_variables(brief: CallBrief) -> dict[str, str]:
     }
 
 
+def clip_sentences(text: str, limit: int = 2000) -> str:
+    """Trim long text at a sentence end so a spoken script never stops mid-sentence."""
+    t = (text or "").strip()
+    if len(t) <= limit:
+        return t
+    window = t[:limit]
+    end = max(window.rfind(". "), window.rfind("! "), window.rfind("? "))
+    if end > limit // 2:
+        return window[: end + 1]
+    return window.rstrip() + "."
+
+
 def call_script(brief: CallBrief) -> str:
     """What a non-agent call says (Twilio fallback) and what the outbox shows for every call."""
+    def sentence(text: str) -> str:
+        t = (text or "").strip()
+        if not t:
+            return ""
+        return t[0].upper() + t[1:]
+
     name = brief.person_name.split(" ")[0] if brief.person_name else "there"
     lines = [
         f"Hello {name}, this is the Keane and Keith assistant calling about something that needs you today.",
-        brief.reason.rstrip(".") + ".",
-        brief.details,
+        sentence(brief.reason).rstrip(".") + ".",
+        sentence(brief.details),
     ]
     if brief.amount_p:
         lines.append(f"The amount involved is {amount_words(brief.amount_p)}.")
-    lines.append(brief.question)
+    lines.append(sentence(brief.question))
     return " ".join(l.strip() for l in lines if l and l.strip())
 
 
@@ -125,37 +144,98 @@ async def call_elevenlabs(brief: CallBrief) -> tuple[str, dict[str, Any]]:
     }
 
 
-def gather_twiml(brief: CallBrief) -> str:
+def greeting_audio_url() -> str:
+    """Public URL for the ElevenLabs greeting played at the start of a call.
+
+    TWILIO_VOICE_AUDIO can be an absolute path, a repo-relative path or an http(s)
+    URL. With nothing set we use assets/voice/urgent_greeting.mp3 when it exists;
+    if there is no audio at all the call falls back to <Say> only.
+    """
     s = config.settings
-    action = f"{s.public_base_url}/webhooks/twilio/voice-gather?event_id={brief.event_id}"
-    return (
-        "<Response>"
-        f'<Say voice="Polly.Amy-Neural" language="en-GB">{escape(call_script(brief))}</Say>'
+    override = (s.twilio_voice_audio or "").strip()
+    if override.startswith("http"):
+        return override
+    path = Path(override) if override else Path("assets/voice/urgent_greeting.mp3")
+    if not path.is_absolute():
+        path = config.ROOT / path
+    if not path.exists():
+        return ""
+    return f"{s.public_base_url}/{path.relative_to(config.ROOT).as_posix()}"
+
+
+def twiml(brief: CallBrief) -> str:
+    """What the callee hears: optional mp3 greeting, the script, then a spoken yes/no."""
+    s = config.settings
+    action = f"{s.public_base_url}/webhooks/twilio/voice-gather"
+    if brief.event_id:
+        # Omit an empty ?event_id=: Twilio signs the URL, and a dangling empty
+        # parameter breaks the signature check on the speech callback.
+        action += f"?event_id={brief.event_id}"
+    parts = ["<Response>"]
+    audio = greeting_audio_url()
+    if audio:
+        parts.append(f"<Play>{escape(audio)}</Play>")
+    parts.append(f'<Say voice="Polly.Amy-Neural" language="en-GB">{escape(call_script(brief))}</Say>')
+    parts.append(
         f'<Gather input="speech" language="en-GB" speechTimeout="auto" action={quoteattr(action)} method="POST">'
         '<Say voice="Polly.Amy-Neural" language="en-GB">Say yes to go ahead, or no to leave it for Fiona to review.</Say>'
         "</Gather>"
-        '<Say voice="Polly.Amy-Neural" language="en-GB">I did not catch that. I will send you the details by message. Goodbye.</Say>'
-        "</Response>"
     )
+    parts.append(
+        '<Say voice="Polly.Amy-Neural" language="en-GB">I did not catch that. I will send you the details by '
+        "message. Goodbye.</Say>"
+    )
+    parts.append("</Response>")
+    return "".join(parts)
+
+
+def gather_twiml(brief: CallBrief) -> str:
+    """Kept for callers that inline TwiML; identical to what /webhooks/twilio/voice/twiml serves."""
+    return twiml(brief)
 
 
 async def call_twilio(brief: CallBrief) -> tuple[str, dict[str, Any]]:
+    """Place the call with the TwiML served from our own endpoint (Url=, not inline Twiml=)."""
     s = config.settings
     url = f"https://api.twilio.com/2010-04-01/Accounts/{s.twilio_account_sid}/Calls.json"
-    form = {"To": brief.to_number, "From": s.twilio_voice_from, "Twiml": gather_twiml(brief)}
+    twiml_url = f"{s.public_base_url}/webhooks/twilio/voice/twiml?event_id={brief.event_id}"
+    # A trial account rejects any parameter beyond To, From and Url
+    # ("trial accounts have limited parameter access"), so the request stays this small.
+    form = {
+        "To": brief.to_number,
+        "From": s.twilio_voice_from,
+        "Url": twiml_url,
+    }
     async with http_client(30) as client:
         r = await client.post(url, data=form, auth=httpx.BasicAuth(s.twilio_account_sid, s.twilio_auth_token))
     data = r.json() if r.content else {}
     if r.status_code >= 300:
         raise RuntimeError(f"twilio {r.status_code}: {data.get('message', r.text[:200])}")
-    return data.get("sid", ""), {"sid": data.get("sid"), "status": data.get("status")}
+    return data.get("sid", ""), {"sid": data.get("sid"), "status": data.get("status"), "url": twiml_url}
+
+
+import re
+
+_AFFIRM = (
+    "yes", "yeah", "yep", "yup", "go ahead", "please do", "okay", "ok", "sure", "confirm", "do it",
+    "that's right", "thats right", "correct", "absolutely", "definitely", "of course",
+)
+_DENY = (
+    "no", "nope", "don't", "dont", "do not", "stop", "leave it", "not now", "cancel", "negative",
+    "hold off", "wait",
+)
 
 
 def decision_from_speech(speech: str) -> str:
-    """Map a spoken answer to approve | decline | callback (used by the Twilio fallback)."""
-    t = f" {(speech or '').lower()} "
-    if any(w in t for w in (" no ", " don't ", " do not ", " stop ", " leave it ", " not now ", "nope")):
+    """Map a spoken answer to approve | decline | callback (used by the Twilio fallback).
+
+    Speech arrives with punctuation ("Yes, go ahead."), so strip it and match whole words:
+    " yes, go ahead. " used to fall through to callback and the call never confirmed anything.
+    """
+    words = re.sub(r"[^a-z0-9']+", " ", (speech or "").lower()).strip()
+    t = f" {words} "
+    if any(f" {w} " in t for w in _DENY):
         return "decline"
-    if any(w in t for w in (" yes ", " yeah ", " yep ", " go ahead ", " please do ", " okay ", " ok ", " sure ", " confirm")):
+    if any(f" {w} " in t for w in _AFFIRM):
         return "approve"
     return "callback"

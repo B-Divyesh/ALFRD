@@ -174,13 +174,16 @@ async def publish(event: Event, user_ids: list[str] | None = None) -> list[dict[
             results.append(entry)
             continue
         text, links, buttons = _compose(ev, task_id)
-        if route == "call" and user.get("phone"):
+        if route == "call" and config.settings.twilio_voice_operator:
+            # Urgent means ring the operator (Lewis), never the client: he hears the case,
+            # says yes or no, and the YES gate below is what lets anything else happen.
             brief = CallBrief(
-                to_number=user["phone"],
-                person_name=user["name"],
-                reason=ev.title,
+                to_number=config.settings.twilio_voice_operator,
+                person_name="Lewis",
+                reason=f"something urgent for {user['name']}: {ev.title}",
                 details=ev.data.get("spoken_details", ev.body),
-                question=ev.data.get("spoken_question", ev.proposed_action or "Can you look at this today?"),
+                question=ev.data.get("spoken_question")
+                or f"Shall I go ahead with this: {ev.proposed_action or 'review it'}?",
                 amount_p=ev.exposure_p,
                 event_id=event_id,
             )
