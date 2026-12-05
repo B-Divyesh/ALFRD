@@ -3,6 +3,16 @@
   const TOKEN_KEY = "alfie.token";
   const USER_KEY = "alfie.user";
 
+  // A link like /app/dashboard.html?key=...&as=usr_fiona signs you in once: the key is saved and removed from the address bar.
+  (function signInFromLink() {
+    const q = new URLSearchParams(location.search);
+    const key = q.get("key"), as = q.get("as");
+    if (!key && !as) return;
+    if (key) localStorage.setItem(TOKEN_KEY, key.trim());
+    if (as) localStorage.setItem(USER_KEY, as);
+    q.delete("key"); q.delete("as");
+    history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "") + location.hash);
+  })();
   function getToken() { return localStorage.getItem(TOKEN_KEY) || ""; }
   function setToken(t) { localStorage.setItem(TOKEN_KEY, (t || "").trim()); }
   function getUser() { return localStorage.getItem(USER_KEY) || ""; }
