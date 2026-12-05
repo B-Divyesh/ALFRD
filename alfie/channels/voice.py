@@ -94,6 +94,8 @@ def dynamic_variables(brief: CallBrief) -> dict[str, str]:
 
 def call_script(brief: CallBrief) -> str:
     """What a non-agent call says (Twilio fallback) and what the outbox shows for every call."""
+    if brief.script:
+        return brief.script
     name = brief.person_name.split(" ")[0] if brief.person_name else "there"
     lines = [
         f"Hello {name}, this is the Keane and Keith assistant calling about something that needs you today.",
@@ -197,7 +199,7 @@ def gather_twiml_voiced(brief: CallBrief) -> str:
     """Trial-friendly call: ElevenLabs audio, then one yes/no answered by speech or keypad."""
     s = config.settings
     action = f"{s.public_base_url}/webhooks/twilio/voice-gather?event_id={brief.event_id}&k={gather_key(brief.event_id)}"
-    ask = "Say yes, or press 1, to go ahead. Say no, or press 2, to leave it for now."
+    ask = "Press 1 or say yes to go ahead. Press 2 or say no to leave it."
     return (
         '<?xml version="1.0" encoding="UTF-8"?><Response>'
         + _play_or_say(call_script(brief))

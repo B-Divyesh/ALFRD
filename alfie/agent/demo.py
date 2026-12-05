@@ -34,7 +34,9 @@ MENU = (
     "4 Hollybush's late November statement just arrived - check it\n"
     "5 Is anything wrong in my books?\n"
     "6 Send me a document (PDF) to file\n"
-    "7 Connect a document folder (SharePoint / Drive link)\n\n"
+    "7 Connect a document folder (SharePoint / Drive link)\n"
+    "8 File my quarterly update with HMRC\n"
+    "9 What's due, and when?\n\n"
     "Or just ask me anything."
 )
 
@@ -104,12 +106,24 @@ async def handle(user: dict[str, Any], msg: InboundMessage) -> str | None:
     if (word in TRIGGERS and len(text) <= 12) or text.lower().startswith("join "):  # the sandbox join opens the menu
         set_state(user["id"], menu_at=store.now(), awaiting="")
         return await _say(msg, MENU.format(first=(user.get("name") or "there").split()[0]))
-    m = re.fullmatch(r"\s*([1-7])\s*[.)]?\s*", text)
+    m = re.fullmatch(r"\s*([1-9])\s*[.)]?\s*", text)
     st = _state(user["id"])
     if m and st.get("menu_at") and store.now() - float(st["menu_at"]) < MENU_TTL_S:
         set_state(user["id"], menu_at=store.now())
         return await run_option(int(m.group(1)), user, msg)
     return None
+
+
+async def send_video(kind: str, user: dict[str, Any], msg: InboundMessage) -> str:
+    """Any explainer on demand: a quick acknowledgement now, the video and its spreadsheet as soon as they are ready."""
+    from alfie.media import explainers
+
+    title = explainers.KINDS.get(kind, {}).get("title", "that")
+    reply = await _say(msg, f"Give me a sec - I'm making a short video: {title}…")
+    pending = background(_explainer(kind, 3 if kind == "chancellor_2027" else 1, user, msg))
+    if pending is not None:
+        await pending
+    return reply
 
 
 async def run_option(n: int, user: dict[str, Any], msg: InboundMessage) -> str:
@@ -134,6 +148,10 @@ async def run_option(n: int, user: dict[str, Any], msg: InboundMessage) -> str:
         return reply
     if n == 5:
         return await _issues(user, msg)
+    if n == 8:
+        return await orchestrator._file(user, msg)
+    if n == 9:
+        return await orchestrator._deadlines(user, msg)
     if n == 6:
         set_state(user["id"], awaiting="upload")
         return await _say(msg, "Send me a PDF - an agent statement, invoice or bank statement - as a WhatsApp attachment. "

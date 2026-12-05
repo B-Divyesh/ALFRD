@@ -99,3 +99,4 @@ class CallBrief:
     question: str  # the one decision we need from them
     amount_p: int = 0  # the amount to read back and confirm
     event_id: str = ""
+    script: str = ""  # optional: the exact words to say (short calls); otherwise built from the fields above

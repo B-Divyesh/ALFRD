@@ -94,7 +94,10 @@ def users_for(client: str = "", audience: str = "", subscribed_rules: bool = Fal
 
 def address_for(user: dict[str, Any], channel: str | None = None) -> tuple[str, str]:
     """(channel, address) to message this user on; falls back across channels."""
-    order = [channel or user.get("preferred_channel") or "telegram", "telegram", "whatsapp", "imessage", "email"]
+    first = channel or user.get("preferred_channel") or "telegram"
+    if first == "web":  # they chose the website chat: keep the conversation there
+        return "web", user["id"]
+    order = [first, "telegram", "whatsapp", "imessage", "email"]
     fields = {"telegram": "telegram_chat_id", "whatsapp": "whatsapp", "imessage": "imessage", "email": "email"}
     for ch in order:
         addr = user.get(fields.get(ch, ""), "")
@@ -208,6 +211,7 @@ async def publish(event: Event, user_ids: list[str] | None = None) -> list[dict[
                 question=ev.data.get("spoken_question", ev.proposed_action or "Can you look at this today?"),
                 amount_p=ev.exposure_p,
                 event_id=event_id,
+                script=ev.data.get("call_script", ""),
             )
             call = await channels.place_call(brief) if brief.to_number else None
             if call is not None:
@@ -229,13 +233,15 @@ async def _voice_note(brief: CallBrief, channel: str) -> Any:
     """ElevenLabs voice note of the call script, for chats that can carry audio. None if unavailable."""
     from alfie.channels import base as channels
 
-    if channel != "whatsapp" or channels.force_dry_run() or not channels.configured("whatsapp"):
+    if channels.force_dry_run() or not (channel == "web" or channels.configured(channel)):
         return None
     try:
         from alfie.channels import voice
         from alfie.media import tts
 
-        return await asyncio.to_thread(tts.voice_note, voice.call_script(brief))
+        # WhatsApp shows ogg/opus as a voice-note bubble; iPhones, browsers and email play mp3
+        make = tts.voice_note if channel == "whatsapp" else tts.synthesize
+        return await asyncio.to_thread(make, voice.call_script(brief))
     except Exception as e:
         log.warning("voice note unavailable: %s", e)
         return None
@@ -274,7 +280,9 @@ async def handle_confirmation(task_id: str, approved: bool, via: str = "") -> st
         _set_event_status(task["event_id"], "declined")
         store.audit(via or "user", "declined", task_id)
         return "OK, I won't do that. It stays open in your queue."
-    result = await run_action(task["kind"], payload.get("data", {})) if task["kind"] else "confirmed"
+    owner = get_user(task["user_id"]) or {}
+    data = {**payload.get("data", {}), "_org_id": owner.get("org_id", ""), "_user_id": owner.get("id", "")}
+    result = await run_action(task["kind"], data) if task["kind"] else "confirmed"
     _finish_task(task_id, "done", result)
     _set_event_status(task["event_id"], "confirmed")
     store.audit(via or "user", "confirmed", {"task": task_id, "result": result})
@@ -313,13 +321,13 @@ async def handle_inbound(msg: InboundMessage) -> str:
             (store.new_id("in"), store.now(), msg.channel, msg.sender, safe_text, user["id"] if user else "", store.dumps(safe_raw)),
         )
     if not user:
-        reply = (
-            "Hi! I don't know this number yet. Open the connect page and link this chat: "
-            f"{config.settings.public_base_url}/app/"
-        )
-        if msg.channel != "web":
-            await channels.send(msg.channel, msg.sender, reply)
-        return reply
+        if msg.channel == "web":
+            return f"I don't know this account yet. Sign up here: {config.settings.public_base_url}/app/"
+        # First message from a new address: create their demo account and send the welcome and demo steps.
+        from alfie.agent import onboarding
+
+        user = onboarding.signup_from_message(msg.channel, msg.sender)
+        return await onboarding.welcome(user, msg.channel, msg.sender)
 
     text = (msg.text or "").strip()
     if text.lower().startswith(("/start", "start ")) and msg.channel == "telegram":
@@ -357,7 +365,7 @@ async def handle_inbound(msg: InboundMessage) -> str:
         return await say(await intake.handle_upload(user, msg.media, msg.raw or {}))
 
     req = intake.open_request([p["id"] for p in personas])
-    if req and text and not re.fullmatch(r"\s*[1-7]\s*", text) and not text.startswith("/") \
+    if req and text and not re.fullmatch(r"\s*[1-9]\s*", text) and not text.startswith("/") \
             and text.lower() not in ("menu", "hi", "hello", "demo", "help", "start"):
         return await say(intake.answer_request(req, text))
 
@@ -399,7 +407,7 @@ async def handle_task_result(task_id: str, text: str, links: list[Link] | None =
                             + ("Fiona is checking it before I send it." if reviewer else "I'm holding it back. Please ask again."))
         return
     ch, addr = address_for(user)
-    await channels.send(ch, addr, text, links=links or [])
+    await channels.send(ch, addr, gate.humanise(text, verdict), links=links or [])
 
 
 async def handle_call_result(event_id: str, transcript: str, collected: dict[str, Any]) -> None:

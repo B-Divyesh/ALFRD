@@ -88,7 +88,10 @@ def live_send_blocked(channel: str, to: str) -> str:
         return ""  # a mock transport spends nothing
     allow = [_bare(a) for a in os.environ.get("LIVE_ALLOWLIST", "").split(",") if a.strip()]
     if allow and channel in ("whatsapp", "voice", "imessage") and _bare(to) not in allow:
-        return "not in LIVE_ALLOWLIST"
+        # Someone who has messaged Alfie first has opted in: they may be answered (and called) live.
+        wrote_first = store.one("SELECT 1 AS x FROM inbox WHERE sender IN (?, ?) LIMIT 1", (_bare(to), "whatsapp:" + _bare(to)))
+        if not wrote_first:
+            return "not in LIVE_ALLOWLIST"
     cap = int(os.environ.get("TWILIO_MAX_SENDS_PER_HOUR", "40") or 40)
     row = store.one("SELECT COUNT(*) AS n FROM outbox WHERE channel=? AND dry_run=0 AND ok=1 AND created > ?",
                     (channel, store.now() - 3600))

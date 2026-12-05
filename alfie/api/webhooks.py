@@ -393,3 +393,9 @@ def list_outbox(limit: int = Query(default=50, ge=1, le=500), channel: str = Que
     for r in out:
         r["payload"] = store.loads(r.get("payload"))
     return JSONResponse(out)
+
+
+# Demo controls and public info live in their own module; they are served from this router.
+from alfie.api import demo_routes as _demo_routes  # noqa: E402
+
+router.include_router(_demo_routes.router)

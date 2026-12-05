@@ -205,7 +205,161 @@ def _chancellor(proofs) -> dict[str, Any]:
     return {"script": script, "captions": caps, "scenes": scenes, "excel": excel}
 
 
-BUILDERS = {"october_payout": _october, "chancellor_2027": _chancellor}
+# ----------------------------------------------------------------------------- on demand: tax bill, year so far, any month
+
+
+def _tax_bill(proofs) -> dict[str, Any]:
+    from alfie.engine import carter_engine as ce
+
+    a = ce.advise_set_aside()  # certifies its own twelve claims; they back the narration below
+    bal, poa, jan, per, jul = a["balancing_2025_26_p"], a["poa_each_p"], a["jan_2027_total_p"], a["per_month_p"], a["jul_2027_poa_p"]
+    tax, later = a["projection"]["tax"]["extra_tax_p"], a["projection"]["balancing_jan_2028_p"]
+    proofs.add("Due 31 January", "sum", {"label": "31 Jan", "items_p": [bal, poa]}, {"total_p": jan})
+    proofs.add("Monthly set-aside", "split", {"total_p": jan, "parts": a["months"]}, {"each_p": per})
+    script = (
+        f"Hi Helen. Here's what to put aside for tax. By the 31st of January you owe {fmt_p(bal)} to finish last year, "
+        f"plus {fmt_p(poa)} as the first payment towards this year. That's {fmt_p(jan)} in total, "
+        f"or about {fmt_p(per)} a month for December and January. A second {fmt_p(jul)} is due on the 31st of July. "
+        f"On your figures so far, this year's tax on the flats comes to about {fmt_p(tax)}, "
+        f"so expect around {fmt_p(later)} more the following January."
+    )
+    scenes = [
+        {"type": "title", "title": KINDS["tax_bill"]["title"], "subtitle": "From your 2025-26 return and this year's records", "weight": 0.9},
+        {"type": "waterfall", "title": "Due by 31 January 2027", "weight": 2.6, "steps": [
+            {"label": "To finish 2025-26", "amount_p": bal, "kind": "start"},
+            {"label": "First payment towards 2026-27", "amount_p": poa, "kind": "plus"},
+            {"label": "Put aside by 31 January", "amount_p": jan, "kind": "end", "note": f"about {fmt_p(per)} a month"},
+        ]},
+        {"type": "bullets", "title": "Then", "weight": 1.6, "items": [
+            f"31 July 2027: a second {fmt_p(jul)}",
+            f"This year's tax on the flats: about {fmt_p(tax)}",
+            f"So around {fmt_p(later)} more in January 2028",
+        ]},
+        {"type": "end", "title": "Every figure checked", "weight": 0.9, "lines": [
+            "Built from last year's return and this year's statements.", "Proved by the Lean kernel. Fiona reviews before you rely on it."]},
+    ]
+    excel = {"title": "Helen Carter - what to put aside for tax", "subtitle": "Payments and dates", "sections": [
+        {"heading": "When the money is due", "table": {"columns": ["Due", "What", "Amount"], "money_cols": [2], "rows": [
+            ["31 Jan 2027", "Balancing payment 2025-26", bal], ["31 Jan 2027", "1st payment on account 2026-27", poa],
+            ["31 Jul 2027", "2nd payment on account 2026-27", jul], ["31 Jan 2028", "Estimated balancing payment 2026-27", later]]}}],
+        "footer": "Keane & Keith synthetic data, Alfrd (CC BY 4.0). Figures proved by the Lean 4 kernel."}
+    return {"script": script, "captions": _sentences(script), "scenes": scenes, "excel": excel}
+
+
+def _year_so_far(proofs) -> dict[str, Any]:
+    from alfie.engine import carter_engine as ce
+
+    c = ce.close()  # certifies every box; they back the narration below
+    box = {b["key"]: b["cumulative_p"] for b in c["boxes"]}
+    proofs.add("Expenses", "sum", {"label": "expenses", "items_p": [box["premises"], box["repairs"], box["professional"], box["other"]]},
+               {"total_p": c["expenses_p"]})
+    proofs.add("Profit", "difference", {"a_p": c["income_p"], "b_p": c["expenses_p"]}, {"diff_p": c["profit_p"]})
+    script = (
+        f"Hi Helen. Here's your year so far, from April to the end of November. Your flats brought in {fmt_p(box['rent'])} in rent. "
+        f"Running costs were {fmt_p(box['premises'])}, repairs {fmt_p(box['repairs'])}, "
+        f"agent and accountancy fees {fmt_p(box['professional'])}, and bank charges {fmt_p(box['other'])}. "
+        f"That leaves a profit of {fmt_p(c['profit_p'])}. Your mortgage interest of {fmt_p(c['finance_costs_p'])} "
+        f"isn't taken off the profit. It earns a twenty percent tax credit instead."
+    )
+    scenes = [
+        {"type": "title", "title": KINDS["year_so_far"]["title"], "subtitle": "6 April to 30 November 2026", "weight": 0.9},
+        {"type": "waterfall", "title": "From rent to profit", "weight": 3.0, "steps": [
+            {"label": "Rent (3 flats)", "amount_p": box["rent"], "kind": "start"},
+            {"label": "Running costs", "amount_p": -box["premises"], "kind": "minus"},
+            {"label": "Repairs", "amount_p": -box["repairs"], "kind": "minus"},
+            {"label": "Agent and accountancy fees", "amount_p": -box["professional"], "kind": "minus"},
+            {"label": "Bank charges", "amount_p": -box["other"], "kind": "minus"},
+            {"label": "Profit so far", "amount_p": c["profit_p"], "kind": "end"},
+        ]},
+        {"type": "bullets", "title": "Worth knowing", "weight": 1.5, "items": [
+            f"Mortgage interest {fmt_p(c['finance_costs_p'])}: a 20% credit, not a cost",
+            "The tenant's deposit and the architect's fee are left out",
+            "Your next update is due 7 February"]},
+        {"type": "end", "title": "Every figure checked", "weight": 0.9, "lines": [
+            "Each line traces to a statement, the bank or an invoice.", "Proved by the Lean kernel. Fiona signs off the update."]},
+    ]
+    excel = {"title": "Helen Carter - the year so far", "subtitle": "6 April to 30 November 2026", "sections": [
+        {"heading": "Rent to profit", "table": {"columns": ["Line", "Amount"], "money_cols": [1], "rows": [
+            ["Rent", box["rent"]], ["Running costs", box["premises"]], ["Repairs", box["repairs"]],
+            ["Agent and accountancy fees", box["professional"]], ["Bank charges", box["other"]], ["Profit", c["profit_p"]],
+            ["Mortgage interest (20% credit)", c["finance_costs_p"]]]}}],
+        "footer": "Keane & Keith synthetic data, Alfrd (CC BY 4.0). Figures proved by the Lean 4 kernel."}
+    return {"script": script, "captions": _sentences(script), "scenes": scenes, "excel": excel}
+
+
+def _month_payout(month: int, kind: str):
+    def builder(proofs) -> dict[str, Any]:
+        from alfie.engine import carter_engine as ce
+
+        led = ce.build_ledger()
+        st = next((s for s in led.books.statements if s.period_end.month == month), None)
+        if st is None:
+            raise LookupError(f"no agent statement for month {month} in the records")
+        by: dict[str, list] = {}
+        for l in st.lines:
+            by.setdefault(l.kind, []).append(l)
+        tot = lambda k: sum(l.amount_p for l in by.get(k, []))  # noqa: E731
+        rent, fees, repairs, adj = tot("rent"), tot("mgmt_fee") + tot("setup_fee"), tot("repair"), tot("fee_adjustment")
+        payout = st.remitted_p
+        name = f"{st.period_end:%B}"
+        proofs.add("Statement adds up to the payout", "sum", {"label": st.number, "items_p": [l.amount_p for l in st.lines]}, {"total_p": payout})
+        proofs.add("Rent", "sum", {"label": "rent", "items_p": [l.amount_p for l in by.get("rent", [])]}, {"total_p": rent})
+        proofs.add("Fees", "sum", {"label": "fees", "items_p": [l.amount_p for k in ("mgmt_fee", "setup_fee") for l in by.get(k, [])]}, {"total_p": fees})
+        if repairs:
+            proofs.add("Repairs", "sum", {"label": "repairs", "items_p": [l.amount_p for l in by.get("repair", [])]}, {"total_p": repairs})
+        if adj:
+            proofs.add("Refund", "sum", {"label": "refund", "items_p": [l.amount_p for l in by.get("fee_adjustment", [])]}, {"total_p": adj})
+        script = (f"Hi Helen. Here's your {name} statement from Hollybush. They collected {fmt_p(rent)} in rent and took {fmt_p(-fees)} in fees. "
+                  + (f"Repairs came to {fmt_p(-repairs)}. " if repairs else "There were no repairs this month. ")
+                  + (f"They also refunded {fmt_p(adj)} they had overcharged you earlier. " if adj else "")
+                  + f"That's how {fmt_p(payout)} reached your bank on the {st.payout_date:%-d} of {st.payout_date:%B}. It matches your bank statement to the penny.")
+        steps = [{"label": "Rent collected (3 flats)", "amount_p": rent, "kind": "start"},
+                 {"label": "Agent fees (12% + VAT)", "amount_p": fees, "kind": "minus"}]
+        if repairs:
+            steps.append({"label": "Repairs", "amount_p": repairs, "kind": "minus"})
+        if adj:
+            steps.append({"label": "Fee refund", "amount_p": adj, "kind": "plus"})
+        steps.append({"label": f"Paid to you, {st.payout_date:%-d %B}", "amount_p": payout, "kind": "end", "note": "matches your bank statement"})
+        scenes = [
+            {"type": "title", "title": KINDS[kind]["title"], "subtitle": f"Hollybush statement {st.number}", "weight": 0.9},
+            {"type": "waterfall", "title": f"{name}, step by step", "weight": 3.0, "steps": steps},
+            {"type": "end", "title": "Every figure checked", "weight": 0.9, "lines": [
+                f"Each amount traces to the {name} statement and your bank.", "Proved by the Lean kernel."]},
+        ]
+        excel = {"title": f"Helen Carter - {name} 2026 payout explained", "subtitle": f"Hollybush statement {st.number}", "sections": [
+            {"heading": "Every line", "table": {"columns": ["Flat", "Line", "Amount", "Where"], "money_cols": [2], "rows": [
+                [l.flat, l.text, l.amount_p, f"page {l.page}, line {l.line}"] for l in st.lines]}}],
+            "footer": "Keane & Keith synthetic data, Alfrd (CC BY 4.0). Figures proved by the Lean 4 kernel."}
+        return {"script": script, "captions": _sentences(script), "scenes": scenes, "excel": excel}
+
+    return builder
+
+
+KINDS.update({
+    "tax_bill": {"title": "What to put aside for tax", "one_line": "What is due on 31 January and 31 July, and how it is built."},
+    "year_so_far": {"title": "Your year so far", "one_line": "April to November: rent in, costs out, and the profit that is left."},
+    "september_payout": {"title": "Where your September money went", "one_line": "Hollybush's September statement, step by step."},
+    "november_payout": {"title": "Where your November money went", "one_line": "Hollybush's November statement, including the fee refund."},
+})
+
+BUILDERS = {"october_payout": _october, "chancellor_2027": _chancellor, "tax_bill": _tax_bill, "year_so_far": _year_so_far,
+            "september_payout": _month_payout(9, "september_payout"), "november_payout": _month_payout(11, "november_payout")}
+
+
+def kind_for(text: str) -> str:
+    """Pick the video that fits what the person asked for."""
+    t = (text or "").lower()
+    if any(w in t for w in ("2027", "budget", "chancellor", "tax change", "rates")):
+        return "chancellor_2027"
+    if any(w in t for w in ("put aside", "tax bill", "owe", "january", "set aside", "how much tax", "my tax")):
+        return "tax_bill"
+    if any(w in t for w in ("year", "quarter", "profit", "so far", "overall", "expenses", "financial")):
+        return "year_so_far"
+    if "sept" in t:
+        return "september_payout"
+    if "nov" in t:
+        return "november_payout"
+    return "october_payout"
 RENDER_VERSION = 3  # bump when the look changes; TTS audio stays cached by text
 
 
@@ -231,7 +385,10 @@ def build(kind: str, user: dict | None = None, org_id: str = "org_keane_keith") 
     proofs = Proofs()
     spec = BUILDERS[kind](proofs)
     script, scenes = spec["script"], spec["scenes"]
-    key = hashlib.sha256(json.dumps([RENDER_VERSION, kind, script, scenes, org_id, tts.MODEL, os.environ.get("ELEVENLABS_VOICE_ID", "")], sort_keys=True, default=str).encode()).hexdigest()[:24]
+    # The rendered video depends only on its content, so it is rendered once and shared; each organisation
+    # gets its own stored copy and links (the result file below).
+    render_key = hashlib.sha256(json.dumps([RENDER_VERSION, kind, script, scenes, tts.MODEL, os.environ.get("ELEVENLABS_VOICE_ID", "")], sort_keys=True, default=str).encode()).hexdigest()[:24]
+    key = hashlib.sha256(f"{render_key}:{org_id}".encode()).hexdigest()[:24]
     cached = _cache_dir() / f"{key}.json"
     if cached.exists():
         res = json.loads(cached.read_text())
@@ -268,9 +425,12 @@ def build(kind: str, user: dict | None = None, org_id: str = "org_keane_keith") 
         seen += len(c)
     for sc, cs in zip(scenes, per_scene):
         sc["caption"] = " ".join(cs)
-    out = _cache_dir() / f"{key}.mp4"
+    out = _cache_dir() / f"render_{render_key}.mp4"
     t0 = time.time()
-    video.render(scenes, audio, out)
+    if not out.exists():
+        tmp = out.with_suffix(".part.mp4")
+        video.render(scenes, audio, tmp)
+        tmp.replace(out)
     render_s = round(time.time() - t0, 1)
 
     row = files.save_file(org_id, f"{kind}.mp4", out.read_bytes(), created_by="agent", client="carter", folder="explainers",

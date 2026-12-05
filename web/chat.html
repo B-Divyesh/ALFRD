@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Alfie · Your chat</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="chat">
+<div class="chat-wrap" id="app">
+  <header class="chat-head">
+    <div class="av" aria-hidden="true">A</div>
+    <div class="who"><b>Alfie</b><span>Your finance team, in a message.</span></div>
+    <a class="btn ghost small" href="./" title="Back to the sign-up page">Home</a>
+  </header>
+
+  <details class="howto" id="howto">
+    <summary>How to use this</summary>
+    <ol>
+      <li>Tap a suggestion below, or type a question in your own words.</li>
+      <li>Approvals show up as cards. Tap <b>Approve</b> to play the accountant.</li>
+      <li>Videos play right here in the thread, and documents open with one tap.</li>
+      <li><b>Trigger urgent call</b> makes Alfie phone you about the costly problem it found.</li>
+    </ol>
+  </details>
+
+  <div class="demo-bar" role="group" aria-label="Demo controls">
+    <span class="lbl">Demo controls</span>
+    <button class="secondary small" id="btn-call" type="button">Trigger urgent call</button>
+    <button class="ghost small" id="btn-reset" type="button">Reset my demo</button>
+  </div>
+
+  <div class="thread" id="thread" aria-live="polite" aria-label="Conversation with Alfie"></div>
+
+  <div class="quick" id="quick" role="group" aria-label="Suggestions">
+    <button type="button" data-say="1">1 October video</button>
+    <button type="button" data-say="2">2 Tax set-aside</button>
+    <button type="button" data-say="3">3 April 2027 changes</button>
+    <button type="button" data-say="4">4 Late statement</button>
+    <button type="button" data-say="5">5 Check my books</button>
+    <button type="button" data-say="8">8 File my update</button>
+    <button type="button" data-say="9">9 What's due?</button>
+    <button type="button" data-say="menu">menu</button>
+  </div>
+  <form class="composer" id="composer">
+    <label for="box" class="hidden">Message Alfie</label>
+    <textarea id="box" rows="1" placeholder="Message Alfie" autocomplete="off"></textarea>
+    <button type="submit" id="send" aria-label="Send">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
+    </button>
+  </form>
+  <div class="chat-foot hidden" id="foot">Prefer your phone? Text <b>hi</b> to <b id="foot-num"></b></div>
+</div>
+
+<div class="chat-wrap hidden" id="gate">
+  <div class="gate">
+    <h1>Your chat lives behind your own link</h1>
+    <p class="muted">Sign up in ten seconds and your private chat with Alfie opens, with the demo steps waiting.</p>
+    <p style="margin-top:18px"><a class="btn" href="./#signup">Start the demo</a></p>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const KEY = "alfie.ukey";
+
+  // The link signs you in once: the key is saved and removed from the address bar.
+  const q = new URLSearchParams(location.search);
+  if (q.get("ukey")) {
+    localStorage.setItem(KEY, q.get("ukey").trim());
+    q.delete("ukey");
+    history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "") + location.hash);
+  }
+  const ukey = localStorage.getItem(KEY) || "";
+  if (!ukey) { $("app").classList.add("hidden"); $("gate").classList.remove("hidden"); return; }
+
+  const thread = $("thread");
+  const seen = new Set();
+  const pending = [];          // optimistic bubbles waiting for the server to echo them
+  let since = 0, waitingUntil = 0, expect = 0, typingEl = null, timer = null, busy = false;
+
+  if (!localStorage.getItem("alfie.howto.seen")) { $("howto").open = true; localStorage.setItem("alfie.howto.seen", "1"); }
+
+  async function call(path, opts = {}) {
+    const headers = { "X-Alfie-Key": ukey };
+    let body;
+    if (opts.body !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(opts.body); }
+    const res = await fetch(path, { method: opts.method || "GET", headers, body });
+    let data = null;
+    try { data = await res.json(); } catch (_) { /* no body */ }
+    if (!res.ok) { const e = new Error((data && data.detail && (data.detail.message || data.detail)) || res.statusText); e.status = res.status; throw e; }
+    return data;
+  }
+
+  function toast(text) {
+    const t = $("toast");
+    t.textContent = text; t.classList.add("show");
+    clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 4200);
+  }
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  function rich(text) {
+    return esc(text).replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]])/g, (u) => {
+      let label = u; try { label = new URL(u).hostname.replace(/^www\./, "") + "/…"; } catch (_) { /* keep */ }
+      return `<a href="${u}" target="_blank" rel="noopener">${label}</a>`;
+    });
+  }
+  const money = (p) => "£" + (Math.abs(p) / 100).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const clock = (ts) => new Date(ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const nearBottom = () => thread.scrollHeight - thread.scrollTop - thread.clientHeight < 160;
+  const toBottom = (smooth) => { thread.scrollTo({ top: thread.scrollHeight, behavior: smooth ? "smooth" : "auto" }); };
+  let firstLoad = true;
+  const CHANNEL = { email: "sent by email", imessage: "sent by iMessage", whatsapp: "sent on WhatsApp", telegram: "sent on Telegram", voice: "phone call" };
+  const FILE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
+
+  function bubble(item) {
+    const el = document.createElement("div");
+    if (item.kind === "in") {
+      el.className = "msg me";
+      el.innerHTML = `<div class="bubble">${rich(item.text)}</div>` + (item.created ? `<span class="time">${clock(item.created)}</span>` : "");
+      return el;
+    }
+    const fiona = item.for_role === "accountant";
+    el.className = "msg al" + (fiona ? " fiona" : "");
+    const tags = [];
+    if (fiona) tags.push("For Fiona (accountant)");
+    if (item.channel && item.channel !== "web") tags.push(CHANNEL[item.channel] || item.channel);
+    if (item.error) tags.push("couldn't deliver");
+    let html = tags.length ? `<span class="tag${fiona ? " fiona" : ""}">${esc(tags.join(" · "))}</span>` : "";
+    if (item.text) html += `<div class="bubble">${rich(item.text)}</div>`;
+    const media = (item.attachments || []).filter((a) => a.kind === "video" || a.kind === "audio");
+    const files = (item.attachments || []).filter((a) => a.kind === "file");
+    for (const a of media) {
+      html += a.kind === "video"
+        ? `<div class="media"><video controls playsinline preload="metadata" src="${esc(a.url)}"></video></div>`
+        : `<div class="media"><audio controls preload="metadata" src="${esc(a.url)}"></audio></div>`;
+    }
+    const mediaUrls = new Set(media.map((a) => a.url));
+    const chips = files.map((a) => ({ title: a.name, url: a.url })).concat((item.links || []).filter((l) => !mediaUrls.has(l.url)));
+    if (chips.length) {
+      html += '<div class="chips">' + chips.map((c) =>
+        `<a class="filechip" href="${esc(c.url)}" target="_blank" rel="noopener">${FILE_ICON}<span>${esc(c.title)}</span></a>`).join("") + "</div>";
+    }
+    html += `<span class="time">${clock(item.created)}</span>`;
+    el.innerHTML = html;
+    return el;
+  }
+
+  function showTyping(on) {
+    if (on && !typingEl) {
+      typingEl = document.createElement("div");
+      typingEl.className = "typing"; typingEl.setAttribute("aria-label", "Alfie is typing");
+      typingEl.innerHTML = "<i></i><i></i><i></i>";
+      thread.appendChild(typingEl); toBottom(true);
+    } else if (!on && typingEl) { typingEl.remove(); typingEl = null; }
+  }
+
+  let decisionSig = "";
+  function renderDecisions(list) {
+    const sig = list.map((d) => d.task_id).join(",");
+    if (sig === decisionSig && thread.querySelectorAll(".decision").length === list.length) return;  // unchanged: don't redraw
+    decisionSig = sig;
+    thread.querySelectorAll(".decision").forEach((d) => d.remove());
+    for (const d of list) {
+      const el = document.createElement("div");
+      el.className = "decision";
+      el.innerHTML = `<span class="dl">Needs a decision${d.for_role === "accountant" ? " · for Fiona (accountant)" : ""}</span>
+        <b>${esc(d.title)}</b><p>${esc(d.proposed_action)}</p>` +
+        (d.exposure_p > 0 ? `<div class="risk">Up to ${money(d.exposure_p)} at risk</div>` : "") +
+        `<div class="actions"><button type="button" class="small" data-yes="${esc(d.task_id)}">Approve</button>
+         <button type="button" class="secondary small" data-no="${esc(d.task_id)}">Decline</button>
+         <span class="muted small" style="align-self:center">or reply YES ${esc(d.code)}</span></div>`;
+      thread.insertBefore(el, typingEl);
+    }
+  }
+
+  async function refresh() {
+    if (busy) return;
+    busy = true;
+    try {
+      const stick = nearBottom();
+      const data = await call("/api/me/feed?since=" + encodeURIComponent(since));
+      let gotReply = 0;
+      for (const item of data.items) {
+        const id = item.id || item.kind + item.created;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        since = Math.max(since, item.created);
+        if (item.kind === "in") {
+          const i = pending.findIndex((p) => p.text === item.text);
+          if (i >= 0) { pending[i].el.remove(); pending.splice(i, 1); }
+        } else { gotReply += 1; }
+        thread.insertBefore(bubble(item), typingEl || thread.querySelector(".decision"));
+      }
+      renderDecisions(data.decisions || []);
+      expect -= gotReply;                       // slow requests answer twice: "give me a sec", then the result
+      if (expect <= 0 || Date.now() > waitingUntil) { showTyping(false); waitingUntil = Math.min(waitingUntil, Date.now() + 6000); }
+      if (firstLoad) {                          // a brand-new chat starts at the top of the welcome; a returning one at the latest message
+        firstLoad = false;
+        if (data.items.length > 1) toBottom(false); else thread.scrollTop = 0;
+      } else if (stick || gotReply) toBottom(true);
+    } catch (err) {
+      if (err.status === 401) { localStorage.removeItem(KEY); location.href = "./#signup"; return; }
+    } finally {
+      busy = false;
+      clearTimeout(timer);
+      timer = setTimeout(refresh, Date.now() < waitingUntil ? 1000 : 2000);
+    }
+  }
+
+  async function say(text) {
+    text = (text || "").trim();
+    if (!text) return;
+    const el = bubble({ kind: "in", text });
+    thread.insertBefore(el, typingEl || thread.querySelector(".decision"));
+    pending.push({ text, el });
+    showTyping(true);
+    const slow = /^[134]$/.test(text);     // a video or a statement check follows the first reply
+    expect = slow ? 2 : 1;
+    waitingUntil = Date.now() + (slow ? 60000 : 20000);
+    toBottom(true);
+    clearTimeout(timer); timer = setTimeout(refresh, 400);
+    try { await call("/api/me/ask", { method: "POST", body: { text } }); }
+    catch (err) { showTyping(false); toast("That didn't go through: " + err.message); }
+    clearTimeout(timer); refresh();
+  }
+
+  $("composer").addEventListener("submit", (e) => { e.preventDefault(); const b = $("box"); const t = b.value; b.value = ""; b.style.height = ""; say(t); });
+  $("box").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("composer").requestSubmit(); } });
+  $("box").addEventListener("input", (e) => { e.target.style.height = ""; e.target.style.height = Math.min(e.target.scrollHeight, 140) + "px"; });
+  $("quick").addEventListener("click", (e) => { const b = e.target.closest("button[data-say]"); if (b) say(b.dataset.say); });
+
+  thread.addEventListener("click", async (e) => {
+    const yes = e.target.closest("button[data-yes]"), no = e.target.closest("button[data-no]");
+    const b = yes || no;
+    if (!b) return;
+    b.closest(".decision").querySelectorAll("button").forEach((x) => { x.disabled = true; });
+    showTyping(true); expect = 1; waitingUntil = Date.now() + 20000;
+    try { await call("/api/me/decide", { method: "POST", body: { task_id: yes ? yes.dataset.yes : no.dataset.no, approved: !!yes } }); }
+    catch (err) { toast("Couldn't record that: " + err.message); }
+    clearTimeout(timer); refresh();
+  });
+
+  $("btn-call").addEventListener("click", async () => {
+    $("btn-call").disabled = true;
+    try {
+      const out = await call("/api/me/demo/call", { method: "POST", body: {} });
+      toast((out && out.note) || "Calling you now. Press 1 or say yes to approve.");
+      waitingUntil = Date.now() + 45000;
+    } catch (err) {
+      toast(err.status === 404 ? "The call demo isn't switched on for this server yet." : "Couldn't start the call: " + err.message);
+    } finally { $("btn-call").disabled = false; clearTimeout(timer); refresh(); }
+  });
+
+  $("btn-reset").addEventListener("click", async () => {
+    if (!confirm("Clear this conversation and start the demo again?")) return;
+    try {
+      const out = await call("/api/me/demo/reset", { method: "POST", body: {} });
+      thread.innerHTML = ""; seen.clear(); pending.length = 0; since = 0; typingEl = null; firstLoad = true; decisionSig = "";
+      toast((out && out.note) || "Fresh start. Your demo steps are back at the top.");
+    } catch (err) {
+      toast(err.status === 404 ? "Reset isn't switched on for this server yet." : "Couldn't reset: " + err.message);
+    }
+    clearTimeout(timer); refresh();
+  });
+
+  call("/api/me").then((meInfo) => {
+    if (meInfo && meInfo.chat_number) {
+      const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(meInfo.chat_number);
+      $("foot-num").textContent = m ? `+1 (${m[1]}) ${m[2]}-${m[3]}` : meInfo.chat_number;
+      $("foot").classList.remove("hidden");
+    }
+  }).catch(() => {});
+  refresh();
+})();
+</script>
+</body>
+</html>

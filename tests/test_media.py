@@ -58,7 +58,7 @@ def test_available_lists_both():
     from alfie.media import explainers
 
     kinds = {k["kind"] for k in explainers.available()}
-    assert kinds == {"october_payout", "chancellor_2027"}
+    assert {"october_payout", "chancellor_2027", "tax_bill", "year_so_far", "november_payout", "september_payout"} <= kinds
 
 
 @pytest.mark.parametrize("kind", ["october_payout", "chancellor_2027"])

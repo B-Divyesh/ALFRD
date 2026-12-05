@@ -95,3 +95,25 @@ def check(text: str, since: float) -> GateResult:
     unproven = [raw for raw, p in amounts if p not in vals]
     return GateResult(ok=not unproven, amounts=[raw for raw, _ in amounts], unproven=unproven, cited=cited,
                       certificates_considered=n)
+
+
+_CERT_GROUP = re.compile(r"\s*[\(\[]\s*(?:certs?|certificates?|proofs?)\b[^\)\]]*[\)\]]", re.I)
+_CERT_LINE = re.compile(r"^\s*(?:certs?|certificates?|certificate ids?|sources?)\s*:\s*(?:cert_)?[0-9a-f]{8,}.*$", re.I | re.M)
+_CERT_BARE = re.compile(r"\s*,?\s*\b(?:cert\s*:\s*)?cert_[0-9a-f]{6,}\b", re.I)
+_CERT_HEX = re.compile(r"\s*\bcert\s*:\s*[0-9a-f]{8,}(?:\s*,\s*[0-9a-f]{8,})*", re.I)
+
+
+def humanise(text: str, verdict: GateResult | None = None) -> str:
+    """Take certificate ids out of an answer meant for a person and say it plainly instead.
+    The ids stay in the audit log and on the proofs page; nobody should have to read them in a chat."""
+    t = _CERT_GROUP.sub("", text or "")
+    t = _CERT_LINE.sub("", t)
+    t = _CERT_HEX.sub("", t)
+    t = _CERT_BARE.sub("", t)
+    t = re.sub(r"[ \t]+([.,;:!?])", r"\1", t)
+    t = re.sub(r"[ \t]{2,}", " ", t)
+    t = re.sub(r"\n{3,}", "\n\n", t).strip()
+    n = len(verdict.amounts) if verdict else 0
+    if n:
+        t += f"\n\n✓ All {n} figures in this answer were checked and proved." if n > 1 else "\n\n✓ The figure in this answer was checked and proved."
+    return t

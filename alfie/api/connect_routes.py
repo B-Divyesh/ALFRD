@@ -5,6 +5,7 @@ the API token.
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 import secrets
@@ -20,10 +21,11 @@ from alfie.core.models import InboundMessage
 
 router = APIRouter()
 auth = [Depends(require_token)]
+log = logging.getLogger("alfie.connect")
 
 CLIENTS = ("carter", "hughes", "larkhall", "marram-moth", "jordan-lee")
 ROLES = ("client", "accountant")
-CHANNELS = ("telegram", "whatsapp", "imessage", "email")
+CHANNELS = ("telegram", "whatsapp", "imessage", "email", "web")
 
 
 def _phone(value: str) -> str:
@@ -51,25 +53,31 @@ def _connect_code() -> str:
 
 
 class ConnectBody(BaseModel):
-    org_name: str
+    org_name: str = ""                 # blank: a fresh demo organisation just for this person
     name: str
     role: str = "client"
-    client: str = ""
+    client: str | None = None          # omitted: the demo client (Helen Carter's books)
     phone: str = ""
     whatsapp: str = ""
     imessage: str = ""
     email: str = ""
-    preferred_channel: str = "telegram"
+    preferred_channel: str = "web"     # the private chat page, unless they pick a chat app
     call_threshold_gbp: float | None = None
 
 
 @router.post("/api/connect")
-def connect(body: ConnectBody):
+async def connect(body: ConnectBody):
+    """Sign up. A client account is a demo on the chosen client's books: the accountant persona is
+    created alongside it, and the welcome with the demo steps is waiting in the person's chat."""
+    from alfie.agent import onboarding
+
     org_name, name = body.org_name.strip(), body.name.strip()
-    if not org_name or not name:
-        raise HTTPException(400, "org_name and name are required")
+    if not name:
+        raise HTTPException(400, "name is required")
     if body.role not in ROLES:
         raise HTTPException(400, f"role must be one of {ROLES}")
+    if body.client is None:
+        body.client = onboarding.DEMO_CLIENT if body.role == "client" else ""
     if body.client and body.client not in CLIENTS:
         raise HTTPException(400, f"client must be one of {CLIENTS}")
     if body.role == "client" and not body.client:
@@ -82,6 +90,9 @@ def connect(body: ConnectBody):
             raise HTTPException(400, "call threshold must be zero or more")
         threshold_p = int(round(body.call_threshold_gbp * 100))
 
+    onboarding.ensure_columns()
+    if not org_name:  # every self-serve sign-up gets its own organisation, so chats never mix
+        org_name = f"{name} - demo {secrets.token_hex(3)}"
     org = store.one("SELECT * FROM orgs WHERE lower(name)=lower(?)", (org_name,))
     with store.db() as conn:
         if not org:
@@ -111,12 +122,32 @@ def connect(body: ConnectBody):
     telegram_link = (
         f"https://t.me/{bot}?start={code}" if bot else f"Open the Telegram bot and send: /start {code}"
     )
+    welcome_sent: list[str] = []
+    if body.role == "client":
+        user = dispatch.get_user(user_id)
+        try:
+            onboarding.ensure_reviewer(user)
+            await onboarding.welcome(user, "web", user_id)
+            welcome_sent.append("web")
+            from alfie.channels import base as channels
+
+            if email and channels.configured("email"):
+                sent = await channels.send("email", email, onboarding.welcome_text(user)
+                                           + "\n\nYour private chat page: " + onboarding.chat_url(user_id))
+                if sent.ok and not sent.dry_run:
+                    welcome_sent.append("email")
+        except Exception as e:  # the account exists; a failed welcome must not fail the sign-up
+            log.warning("welcome after sign-up failed: %s", e)
     return {
         "user_id": user_id,
         "org_id": org["id"],
         "connect_code": code,
         "telegram_link": telegram_link,
         "api_token_hint": "ask the operator",
+        "user_key": onboarding.user_key(user_id),
+        "chat_url": onboarding.chat_url(user_id),
+        "chat_number": onboarding.chat_number(),
+        "welcome_sent": welcome_sent,
     }
 
 

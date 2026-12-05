@@ -15,3 +15,10 @@ def _no_real_email_provider(monkeypatch):
     """Tests never talk to Resend: blank the key that .env may have loaded (a test can set its own)."""
     monkeypatch.setenv("RESEND_API_KEY", "")
     monkeypatch.setenv("EMAIL_FROM", "")
+
+
+@_pytest.fixture(autouse=True)
+def _no_progress_pings_or_prewarm(monkeypatch):
+    """Background niceties are off in tests unless a test turns them on."""
+    monkeypatch.setenv("DEVIN_PROGRESS_SECONDS", "0")
+    monkeypatch.setenv("PREWARM_DISABLED", "1")

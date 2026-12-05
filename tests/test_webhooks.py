@@ -115,10 +115,12 @@ def test_telegram_text_goes_to_agent(client):
     assert store.one("SELECT * FROM inbox")["text"] == "How much should I put aside for tax?"
 
 
-def test_telegram_unknown_sender_gets_connect_link(client):
+def test_telegram_unknown_sender_is_signed_up_and_welcomed(client):
     client.post("/webhooks/telegram", json=tg_message("999", "hello"), headers=SYNC)
     assert client.calls == []
-    assert "connect page" in store.one("SELECT body FROM outbox WHERE to_addr='999'")["body"]
+    body = store.one("SELECT body FROM outbox WHERE to_addr='999'")["body"]
+    assert "Welcome to Alfie" in body and "Three things to try first" in body
+    assert store.one("SELECT count(*) AS n FROM users WHERE telegram_chat_id='999'")["n"] == 2  # client + reviewer personas
 
 
 def test_telegram_callback_confirm_resolves_task(client):

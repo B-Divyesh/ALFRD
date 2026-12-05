@@ -195,8 +195,8 @@ async def poll(task_id: str, session_id: str, url: str, client: DevinClient | No
         _save(task_id, status="timeout")
         if not _task_done(task_id):
             await dispatch.handle_task_result(
-                task_id, "This is taking longer than expected. I'll keep it open; you can follow it in the Devin session.",
-                links=[Link("Devin session", url)],
+                task_id, "This is taking longer than expected. I'll keep it open and message you when it's done.",
+                links=[],
             )
         return "timeout"
 
@@ -207,8 +207,44 @@ async def poll(task_id: str, session_id: str, url: str, client: DevinClient | No
     except Exception:
         messages = list(session.get("messages") or [])
     text, links = summarise(session, messages)
-    await dispatch.handle_task_result(task_id, text, links=[*links, Link("Devin session", url)])
+    await dispatch.handle_task_result(task_id, text, links=links)  # the session link stays in the audit log, not in the chat
     return "delivered"
+
+
+PROGRESS_LINES = ("Still on it - reading your records…", "Checking the figures with Lean…", "Putting the answer together…",
+                  "Nearly there - double-checking the evidence…")
+
+
+async def progress_pings(task_id: str, describe=None) -> None:
+    """While a task runs, tell the person what is happening every DEVIN_PROGRESS_SECONDS (default 20),
+    at most six times. `describe()` may return a live status line; otherwise a stock line is used."""
+    from alfie.channels import base as channels
+    from alfie.core import dispatch
+
+    every = float(os.environ.get("DEVIN_PROGRESS_SECONDS", "20"))
+    if every <= 0:
+        return
+    for i in range(6):
+        await asyncio.sleep(every)
+        if _task_done(task_id):
+            return
+        task = store.one("SELECT user_id FROM tasks WHERE id=?", (task_id,))
+        user = dispatch.get_user(task["user_id"]) if task else None
+        if not user:
+            return
+        line = ""
+        try:
+            line = (await describe()) if describe else ""
+        except Exception:
+            line = ""
+        ch, addr = dispatch.address_for(user)
+        await channels.send(ch, addr, "… " + (line or PROGRESS_LINES[min(i, len(PROGRESS_LINES) - 1)]))
+
+
+def _start_pings(task_id: str, describe=None) -> None:
+    t = asyncio.create_task(progress_pings(task_id, describe))
+    _pollers[f"ping:{task_id}"] = t
+    t.add_done_callback(lambda _t: _pollers.pop(f"ping:{task_id}", None))
 
 
 def cli_path() -> str:
@@ -269,6 +305,7 @@ async def start_task(task_id: str, user: dict, prompt: str, title: str = "") -> 
             t = asyncio.create_task(run_cli(task_id, prompt))
             _pollers[task_id] = t
             t.add_done_callback(lambda _t: _pollers.pop(task_id, None))
+            _start_pings(task_id)
             return {"session_id": f"cli-{task_id}", "url": "", "version": "cli"}
         return {"dry_run": True}
     client = DevinClient()
@@ -288,6 +325,16 @@ async def start_task(task_id: str, user: dict, prompt: str, title: str = "") -> 
     t = asyncio.create_task(poll(task_id, session_id, url, client))
     _pollers[task_id] = t
     t.add_done_callback(lambda _t: _pollers.pop(task_id, None))
+
+    async def describe() -> str:  # the last thing Devin said it was doing, trimmed to one line
+        msgs = await client.list_messages(session_id)
+        for m in reversed(msgs or []):
+            text = str(m.get("message") or "").strip()
+            if text and (m.get("type") or m.get("source") or "") in ("devin_message", "devin"):
+                return text.splitlines()[0][:140]
+        return ""
+
+    _start_pings(task_id, describe)
     return {"session_id": session_id, "url": url, "version": client.version}
 
 

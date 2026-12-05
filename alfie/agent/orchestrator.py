@@ -36,9 +36,13 @@ SUPPORTED = {"carter"}
 INTENTS: list[tuple[str, re.Pattern]] = [
     ("deadlines", re.compile(r"\b(deadlines?|what('s| is) due|due dates?|obligations?|when (is|are) .* due)\b", re.I)),
     ("file", re.compile(r"\b(file|filing|submit)\b.*\b(update|return|quarter\w*|mtd|hmrc|tax)\b|\bdo my (filing|return)\b", re.I)),
+    ("video", re.compile(r"\b(video|explainer|explain (it|this|that|to me)|walk me through|show me (what|where|how))\b", re.I)),
     ("share", re.compile(r"\b(share|send)\b.*\b(team|org|everyone|colleagues?)\b", re.I)),
-    ("document", re.compile(r"\b(spreadsheet|excel|xlsx|workbook|deck|powerpoint|pptx|slides?|word|docx|pdf|report|document)\b", re.I)),
+    ("document", re.compile(r"\b(spreadsheets?|excel|xlsx?|workbook|deck|powerpoint|pptx?|ppts|presentation|slides?|word|docx?|pdf|"
+                            r"report|document)\b", re.I)),
     ("advise", re.compile(r"(put|set) aside|how much .*tax|tax bill|owe .*tax|31(st)? jan|payment on account|tax pot", re.I)),
+    ("financials", re.compile(r"\b(financials?|finances|summary|overview|how am i doing|my numbers|my figures|where do i stand|"
+                              r"p ?& ?l|profit and loss|income and expenses|accounts)\b", re.I)),
     ("close", re.compile(r"\b(quarter|quarterly|mtd|update|close|books|figures|profit)\b", re.I)),
     ("chase", re.compile(r"\b(missing|chase|outstanding|need from me|what do you need|open items?)\b", re.I)),
     ("issues", re.compile(r"\b(issues?|problems?|anything wrong|check|risks?|anomal\w*)\b", re.I)),
@@ -150,7 +154,7 @@ def make_document(user: dict[str, Any], route: str, kind: str) -> dict[str, Any]
 
 def _kind_from_text(text: str) -> str:
     t = text.lower()
-    for kind, words in (("xlsx", ("spreadsheet", "excel", "xlsx", "workbook")), ("pptx", ("deck", "powerpoint", "pptx", "slide")),
+    for kind, words in (("xlsx", ("spreadsheet", "excel", "xlsx", "workbook")), ("pptx", ("deck", "powerpoint", "ppt", "presentation", "slide")),
                         ("docx", ("word", "docx", "letter")), ("pdf", ("pdf", "report"))):
         if any(w in t for w in words):
             return kind
@@ -161,18 +165,34 @@ def _kind_from_text(text: str) -> str:
 
 
 async def action_send_client_message(payload: dict[str, Any]) -> str:
+    """Send the agreed message to the client (same organisation only). If the case carries a
+    document spec, the document is created first and goes out with the message."""
     from alfie.channels import base as channels
 
     text = payload.get("client_message", "")
+    org_id = payload.get("_org_id", "")
     targets = [dispatch.get_user(payload["target_user_id"])] if payload.get("target_user_id") else \
-        [u for u in dispatch.users_for(payload.get("client", "carter"), "client")]
-    sent = []
+        [u for u in dispatch.users_for(payload.get("client", "carter"), "client") if not org_id or u["org_id"] == org_id]
     links = [Link(**l) for l in payload.get("client_links", [])]
+    attachments, doc_note = [], ""
+    if payload.get("document") and (org_id or targets):
+        try:
+            from alfie.docs import generate
+
+            doc = await asyncio.to_thread(generate.create_and_store, org_id or targets[0]["org_id"], "pdf",
+                                          generate.spec_from_dict(payload["document"]), payload.get("client", "carter"), "cases")
+            links.append(Link(payload["document"].get("title", "Document"), doc["share_url"]))
+            if doc.get("path"):
+                attachments.append(doc["path"])
+            doc_note = f" with the document \"{payload['document'].get('title', 'Document')}\": {doc['share_url']}"
+        except Exception as e:
+            log.warning("case document failed: %s", e)
+    sent = []
     for u in [t for t in targets if t]:
         ch, addr = dispatch.address_for(u)
-        r = await channels.send(ch, addr, text, links=links)
+        r = await channels.send(ch, addr, text, links=links, attachments=attachments)
         sent.append(f"{u['name']} via {ch}{' (dry run)' if r.dry_run else ''}")
-    return "Sent to " + ", ".join(sent) if sent else "No client contact on file."
+    return ("Sent to " + ", ".join(sent) + doc_note) if sent else "No client contact on file."
 
 
 dispatch.register_action("send_client_message", action_send_client_message)
@@ -210,6 +230,14 @@ async def answer(user: dict[str, Any], msg: InboundMessage) -> str:
             return await _reply(user, msg, HELP)
         if intent == "advise":
             return await _advise(user, msg)
+        if intent == "video":
+            from alfie.agent import demo
+
+            from alfie.media import explainers
+
+            return await demo.send_video(explainers.kind_for(text), user, msg)
+        if intent == "financials":
+            return await _financials(user, msg)
         if intent == "file":
             return await _file(user, msg)
         if intent == "deadlines":
@@ -280,6 +308,29 @@ async def _advise(user: dict[str, Any], msg: InboundMessage) -> str:
         return await _reply(user, msg, f"Good question, {user['name'].split()[0]}. I've worked it out from your statements and Fiona is checking it now - "
                                        f"you'll get the answer here as soon as she approves it.")
     return await _reply(user, msg, body + f"\n{a['review']}", links)
+
+
+async def _financials(user: dict[str, Any], msg: InboundMessage) -> str:
+    """'Show me my financials': the position in four lines, with the workbook and a deck."""
+    client = user.get("client") or "carter"
+    c = await asyncio.to_thread(cached, "close", client)
+    a = await asyncio.to_thread(cached, "advise", client)
+    links = []
+    for route, kind, title in (("close", "xlsx", "Workbook: every line and its source"), ("advise", "pptx", "Summary deck (PowerPoint)")):
+        try:
+            doc = await asyncio.to_thread(make_document, user, route, kind)
+            links.append(Link(title, doc["share_url"]))
+        except Exception as e:
+            log.warning("financials %s failed: %s", kind, e)
+    proved = (c.get("proofs") or {}).get("verified", 0) + (a.get("proofs") or {}).get("verified", 0)
+    total = (c.get("proofs") or {}).get("total", 0) + (a.get("proofs") or {}).get("total", 0)
+    text = (f"Here's where you stand (6 April to 30 November):\n"
+            f"- Rent {fmt_p(c['income_p'])}, expenses {fmt_p(c['expenses_p'])}, profit {fmt_p(c['profit_p'])}\n"
+            f"- Mortgage interest {fmt_p(c['finance_costs_p'])} (20% tax credit)\n"
+            f"- Tax to put aside: {fmt_p(a['jan_2027_total_p'])} by 31 January, then {fmt_p(a['jul_2027_poa_p'])} by 31 July\n"
+            f"- {len(c['flags'])} item(s) left out or flagged for Fiona\n"
+            f"{proved}/{total} figures proved in Lean. Reply 1 for a short video of where October's money went.")
+    return await _reply(user, msg, text, links)
 
 
 async def _file(user: dict[str, Any], msg: InboundMessage) -> str:
@@ -359,9 +410,10 @@ async def _open_ended(user: dict[str, Any], msg: InboundMessage) -> str:
         with store.db() as conn:
             conn.execute("UPDATE tasks SET status='done', result=?, updated=? WHERE id=?", ("devin not configured", store.now(), task_id))
         return await _reply(user, msg, "I've noted that. My research agent (Devin) isn't connected in this demo, so here's what I can do right now:\n" + HELP)
-    url = started.get("url", "")
-    return await _reply(user, msg, "On it - Devin is working on this and I'll message you here with the answer and the evidence.",
-                        [Link("Watch Devin work", url)] if url else [])
+    from alfie.agent import onboarding
+
+    page = [Link("Follow it on your Alfie page", onboarding.chat_url(user["id"]))] if msg.channel != "web" else []
+    return await _reply(user, msg, "On it - give me a minute. I'll keep you posted here and send the answer with the evidence.", page)
 
 
 # ----------------------------------------------------------------------------- proactive watching
@@ -399,3 +451,9 @@ def start_scanner() -> None:
             await asyncio.sleep(interval)
 
     _scanner = asyncio.get_running_loop().create_task(loop())
+    if os.environ.get("PREWARM_DISABLED") != "1":  # make the first answers, videos and the call audio instant
+        import threading
+
+        from alfie.api import demo_routes
+
+        threading.Thread(target=demo_routes.prewarm, name="alfie-prewarm", daemon=True).start()

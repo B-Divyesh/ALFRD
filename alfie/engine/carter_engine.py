@@ -355,6 +355,27 @@ def find_issues(include_this_week: bool = True, certify: bool = True) -> list[Ev
                       "client_message": (f"Hi Helen, it's Keane & Keith. The {fmt_p(l.amount_p)} you moved to savings is Marcus's deposit. "
                                          f"It needed protecting in a government-approved scheme by {deadline:%d %B}; if it isn't, please protect it today "
                                          f"(DPS, mydeposits or TDS) and send us the certificate. It isn't income, so it's not in your tax figures."),
+                      "document": {
+                          "title": "Protecting Marcus's deposit - what to do today",
+                          "subtitle": "Keane & Keith · prepared by Alfie · every figure proved in Lean",
+                          "sections": [
+                              {"heading": "What we found", "paragraphs": [
+                                  f"Hollybush paid you {fmt_p(l.amount_p)} of tenant funds for {l.flat} on {l.date:%d %B %Y}. "
+                                  f"It is Marcus Bello's deposit: exactly five weeks' rent on {fmt_p(flat_rent)} a month.",
+                                  f"A deposit must be protected in a government-approved scheme within 30 days, so by {deadline:%d %B %Y}. "
+                                  f"If it is not protected, the tenant can claim between {fmt_p(lo)} and {fmt_p(hi)}."]},
+                              {"heading": "What to do today", "bullets": [
+                                  "Pick a scheme: Deposit Protection Service (DPS), mydeposits or the Tenancy Deposit Scheme (TDS).",
+                                  f"Protect the full {fmt_p(l.amount_p)} and note the certificate number.",
+                                  "Give Marcus the prescribed information: the scheme, the amount and how it is returned.",
+                                  "Send us the certificate so we can file it with your records."]},
+                              {"heading": "The figures", "table": {"columns": ["What", "Amount"], "money_cols": [1], "rows": [
+                                  ["Deposit received", l.amount_p], ["Smallest claim (1x)", lo], ["Largest claim (3x)", hi]]}},
+                              {"heading": "Where this comes from", "table": {"columns": ["File", "Where"], "rows": [
+                                  [e.file, e.locator] for e in ev[:4]]}},
+                          ],
+                          "footer": "It is not income, so it is not in your tax figures. Keane & Keith synthetic data, Alfrd (CC BY 4.0).",
+                      },
                       "spoken_details": (f"Helen Carter is holding {fmt_p(l.amount_p)} for the new Flat 2 tenant. It should have been protected by {deadline:%d %B}. "
                                          f"If it wasn't, the tenant could claim up to {fmt_p(hi)}."),
                       "spoken_question": "Shall I message Helen now asking her to protect it today and send the certificate?",

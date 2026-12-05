@@ -3,116 +3,226 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Alfie · Connect your world</title>
+  <title>Alfie · Your finance team, in a message</title>
+  <meta name="description" content="Ask Alfie about your tax, your books or a filing. It reads your statements, proves every number, and answers in a message.">
   <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body class="landing">
 <header class="top">
-  <a class="brand" href="./"><b>Alfie</b><span>an agent in the middle whose numbers come with proofs</span></a>
-  <nav><a href="./">Connect</a><a href="dashboard.html">Dashboard</a></nav>
+  <a class="brand" href="./"><b>Alfie</b><span>your finance team, in a message</span></a>
+  <nav aria-label="Sections">
+    <a class="optional" href="#how">How it works</a>
+    <a class="optional" href="#reach">Reach Alfie</a>
+    <a class="optional" href="#try">Things to try</a>
+    <a class="btn small" href="#signup">Start the demo</a>
+  </nav>
 </header>
 
-<main class="narrow">
-  <h1>Connect your world</h1>
-  <p class="lede">Link the places you already talk. Alfie watches your books, answers your questions in chat,
-    sends documents to your team, and only phones you when something could really cost you.</p>
+<section class="hero" aria-labelledby="hero-h">
+  <div class="hero-in">
+    <div>
+      <span class="eyebrow"><i></i> Live demo on a real set of books</span>
+      <h1 id="hero-h">Your finance team, <em>in a message.</em></h1>
+      <p class="sub">Ask about your tax, your books or a filing. Alfie reads your statements, proves every number,
+        and comes back with the answer, the spreadsheet and a short video. It calls you when something could cost you money.</p>
 
-  <div id="err" class="banner err hidden" role="alert"></div>
+      <div class="signup" id="signup">
+        <div id="err" class="banner err hidden" role="alert"></div>
+        <form id="connect" novalidate>
+          <h2>Try Alfie</h2>
+          <p class="muted small" style="margin:0 0 14px">You'll play Helen, a landlord with three flats, on a demo set of books. It takes ten seconds.</p>
+          <div class="field">
+            <label for="name">Your name</label>
+            <input id="name" type="text" required placeholder="Alex Morgan" autocomplete="name">
+          </div>
+          <div class="row2">
+            <div class="field">
+              <label for="email">Email <span class="opt">(optional)</span></label>
+              <input id="email" type="email" placeholder="you@example.com" autocomplete="email">
+            </div>
+            <div class="field">
+              <label for="phone">Mobile <span class="opt">(optional)</span></label>
+              <input id="phone" type="tel" placeholder="+44 7700 900318" autocomplete="tel">
+            </div>
+          </div>
 
-  <form id="connect" novalidate>
-    <section class="card" aria-labelledby="who">
-      <h2 id="who">1. Who you are</h2>
-      <div class="grid2">
-        <div class="field">
-          <label for="org_name">Practice or business</label>
-          <input id="org_name" type="text" required value="Keane & Keith" autocomplete="organization">
-        </div>
-        <div class="field">
-          <label for="name">Your name</label>
-          <input id="name" type="text" required placeholder="Helen Carter" autocomplete="name">
+          <details class="more">
+            <summary>More options</summary>
+            <div class="inner">
+              <div class="field">
+                <label for="org_name">Practice or business <span class="opt">(blank starts a private demo)</span></label>
+                <input id="org_name" type="text" placeholder="Keane &amp; Keith" autocomplete="organization">
+              </div>
+              <div class="field">
+                <span id="role-l" class="small" style="font-weight:600;display:block;margin-bottom:5px">I am</span>
+                <div class="choice" role="radiogroup" aria-labelledby="role-l">
+                  <label><input type="radio" name="role" value="client" checked> A client</label>
+                  <label><input type="radio" name="role" value="accountant"> The accountant</label>
+                </div>
+              </div>
+              <div class="field" id="client-field">
+                <label for="client">Whose books</label>
+                <select id="client">
+                  <option value="carter">Helen Carter · landlord, three flats (the full demo)</option>
+                  <option value="hughes">Hughes Build &amp; Renovate · builder</option>
+                  <option value="larkhall">Larkhall Coffee Roasters · roaster</option>
+                  <option value="marram-moth">Marram &amp; Moth · online shop</option>
+                  <option value="jordan-lee">Jordan Lee · freelance designer</option>
+                </select>
+              </div>
+              <div class="row2">
+                <div class="field">
+                  <label for="whatsapp">WhatsApp number</label>
+                  <input id="whatsapp" type="tel" placeholder="+44 7700 900318">
+                </div>
+                <div class="field">
+                  <label for="imessage">iMessage number or Apple ID</label>
+                  <input id="imessage" type="text" placeholder="+44 7700 900318">
+                </div>
+              </div>
+              <div class="field">
+                <span id="pref-l" class="small" style="font-weight:600;display:block;margin-bottom:5px">Message me on</span>
+                <div class="choice" role="radiogroup" aria-labelledby="pref-l">
+                  <label><input type="radio" name="pref" value="web" checked> This site</label>
+                  <label><input type="radio" name="pref" value="imessage"> iMessage</label>
+                  <label><input type="radio" name="pref" value="whatsapp"> WhatsApp</label>
+                  <label><input type="radio" name="pref" value="telegram"> Telegram</label>
+                  <label><input type="radio" name="pref" value="email"> Email</label>
+                </div>
+                <div class="hint">Telegram: after you sign up you get a one-tap link and a code to send to the bot.</div>
+              </div>
+              <div class="threshold field">
+                <label for="threshold" style="margin:0;font-weight:500">Call me if something could cost more than £</label>
+                <input id="threshold" type="number" min="0" step="50" value="1000" inputmode="numeric">
+              </div>
+            </div>
+          </details>
+
+          <button type="submit" id="submit" class="big">Start the demo</button>
+          <p class="fine">No password and nothing to install. Your chat opens straight away.</p>
+        </form>
+
+        <div id="done" class="youre-in hidden" aria-live="polite">
+          <div class="tick" aria-hidden="true">✓</div>
+          <h2>You're in</h2>
+          <p>Your private chat is ready, with the demo steps waiting in it.</p>
+          <p style="margin:16px 0 10px"><a class="btn big" id="open-chat" href="chat.html">Open your chat</a></p>
+          <p id="done-number" class="hidden">or text <span class="num">hi</span> to <span class="num" id="done-num"></span> from your phone</p>
+          <p id="done-email" class="hidden">We've emailed your demo steps too.</p>
+          <p id="done-tg" class="small hidden"></p>
         </div>
       </div>
-      <div class="field">
-        <span id="role-l" class="small" style="font-weight:600">I am</span>
-        <div class="choice" role="radiogroup" aria-labelledby="role-l">
-          <label><input type="radio" name="role" value="client" checked> A client of the practice</label>
-          <label><input type="radio" name="role" value="accountant"> The accountant (sees every client)</label>
+    </div>
+
+    <div class="hero-art" aria-hidden="true">
+      <div class="phone">
+        <div class="island"></div>
+        <div class="screen">
+          <div class="bar"><div class="av">A</div><b>Alfie</b></div>
+          <div class="msgs">
+            <div class="b me">How much should I put aside for tax?</div>
+            <div class="b al">Put aside <b>£6,979.11 by 31 January</b>. Here's the working.</div>
+            <div class="proved">✓ every number proved</div>
+            <div class="vid"><span class="play"></span><span>Where your October money went · 0:40</span></div>
+          </div>
         </div>
       </div>
-      <div class="field" id="client-field">
-        <label for="client">Whose books</label>
-        <select id="client">
-          <option value="carter">Helen Carter · landlord, three flats in Walthamstow</option>
-          <option value="hughes">Hughes Build &amp; Renovate · builder, CIS and reverse charge</option>
-          <option value="larkhall">Larkhall Coffee Roasters · Stripe payouts, mixed VAT</option>
-          <option value="marram-moth">Marram &amp; Moth · Shopify and Etsy, import VAT</option>
-          <option value="jordan-lee">Jordan Lee · freelance designer, dollars and one account</option>
-        </select>
-      </div>
-    </section>
+    </div>
+  </div>
+</section>
 
-    <section class="card" aria-labelledby="where">
-      <h2 id="where">2. Where to reach you</h2>
-      <p class="muted small" style="margin-top:-6px">Pick the chat you'd rather use day to day. You can link more than one.</p>
-      <div class="grid2">
-        <div class="connector">
-          <h3>Telegram <span class="pref"><input type="radio" name="pref" value="telegram" checked aria-label="Prefer Telegram"> preferred</span></h3>
-          <p class="small muted" style="margin:0">After you connect we'll give you a one-tap link. Tap it, press Start, and this chat is linked.</p>
-        </div>
-        <div class="connector">
-          <h3>WhatsApp <span class="pref"><input type="radio" name="pref" value="whatsapp" aria-label="Prefer WhatsApp"> preferred</span></h3>
-          <label for="whatsapp" class="small">WhatsApp number</label>
-          <input id="whatsapp" type="tel" placeholder="+44 7700 900318" autocomplete="tel">
-        </div>
-        <div class="connector">
-          <h3>iMessage <span class="pref"><input type="radio" name="pref" value="imessage" aria-label="Prefer iMessage"> preferred</span></h3>
-          <label for="imessage" class="small">iPhone number or Apple ID email</label>
-          <input id="imessage" type="text" placeholder="+44 7700 900318">
-        </div>
-        <div class="connector">
-          <h3>Email <span class="pref"><input type="radio" name="pref" value="email" aria-label="Prefer email"> preferred</span></h3>
-          <label for="email" class="small">Email address (optional)</label>
-          <input id="email" type="email" placeholder="helen@example.com" autocomplete="email">
-        </div>
-        <div class="connector">
-          <h3>Phone for urgent calls</h3>
-          <label for="phone" class="small">Mobile number</label>
-          <input id="phone" type="tel" placeholder="+44 7700 900318" autocomplete="tel">
-          <div class="hint">Only used when something crosses your call threshold.</div>
-        </div>
-      </div>
-    </section>
+<section class="section" id="how" aria-labelledby="how-h">
+  <p class="kicker">How it works</p>
+  <h2 id="how-h">Ask once. Get the answer, with the working.</h2>
+  <p class="lead">There is no app to learn. You message Alfie the way you'd message your accountant.</p>
+  <div class="grid3">
+    <div class="step">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></div>
+      <div class="n">STEP 1</div>
+      <h3>Message Alfie</h3>
+      <p>By iMessage, by email or right here on this site. Type it or send a voice note.</p>
+    </div>
+    <div class="step">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12l2 2 4-4"/><path d="M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3z"/></svg></div>
+      <div class="n">STEP 2</div>
+      <h3>It does the work and proves every number</h3>
+      <p>Alfie reads your bank statements, agent statements and invoices. A proof assistant called Lean checks each figure before you see it.</p>
+    </div>
+    <div class="step">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.700c.1 1 .4 1.9.700 2.800a2 2 0 0 1-.500 2.100L8.1 9.900a16 16 0 0 0 6 6l1.3-1.300a2 2 0 0 1 2.1-.400c.900.3 1.8.600 2.8.700a2 2 0 0 1 1.7 2z"/></svg></div>
+      <div class="n">STEP 3</div>
+      <h3>You approve, and it calls if it's urgent</h3>
+      <p>Nothing is sent or filed without a yes from a person. If something could cost you money, your phone rings.</p>
+    </div>
+  </div>
+</section>
 
-    <section class="card" aria-labelledby="how">
-      <h2 id="how">3. How loudly to tell you</h2>
-      <div class="threshold field">
-        <label for="threshold" style="margin:0;font-weight:500">Call me if something could cost more than £</label>
-        <input id="threshold" type="number" min="0" step="50" value="1000" inputmode="numeric">
-      </div>
-      <ul class="rules">
-        <li><span class="chip sev-critical">Call</span><span>Money or legal exposure above your threshold. Your phone rings, the agent explains it, reads the amount back and asks for one decision. A message with the evidence follows.</span></li>
-        <li><span class="chip sev-normal">Message</span><span>Something to read or answer: an answer to your question, a missing document, a rule that changed. One clear message with a link to the evidence.</span></li>
-        <li><span class="chip sev-low">Just do it</span><span>Housekeeping that changes nothing outside the agent: drafting a document, refreshing a figure, research. Done quietly and logged in your dashboard.</span></li>
-      </ul>
-      <p class="small muted" style="margin:10px 0 0">Anything that would send something to someone else, file with HMRC or move money always waits for your YES.</p>
-    </section>
-
-    <button type="submit" id="submit">Connect</button>
-  </form>
-
-  <section id="done" class="card hidden" aria-live="polite">
-    <h2>You're connected</h2>
-    <p class="muted" style="margin-top:-4px">Your connect code</p>
-    <div class="code-big" id="code"></div>
-    <p id="tg"></p>
-    <ol class="small">
-      <li>Link Telegram with the button above, or message the WhatsApp or iMessage number you'll receive from the operator.</li>
-      <li>Ask anything, for example <em>"How much should I put aside for tax this year?"</em></li>
-      <li>Watch everything the agent does, with its evidence and proofs, on the dashboard.</li>
-    </ol>
-    <a class="btn" id="dash" href="dashboard.html">Open the dashboard</a>
+<div class="band">
+  <section class="section" aria-labelledby="proof-h">
+    <h2 id="proof-h">Nothing reaches you unproven.</h2>
+    <p class="lead">Every pound in every answer is checked against your own documents and the tax rules, by a machine that cannot be talked into a wrong sum.</p>
+    <div class="checks">
+      <div class="check">The bank balance continues, line by line</div>
+      <div class="check">Each payout matches its statement</div>
+      <div class="check">Tax bands and allowances are applied exactly</div>
+      <div class="check">Instalments always cover the total</div>
+    </div>
   </section>
-</main>
+</div>
+
+<section class="section" id="reach" aria-labelledby="reach-h">
+  <p class="kicker">How to reach Alfie</p>
+  <h2 id="reach-h">Use whatever is already in your hand.</h2>
+  <p class="lead">Pick one. They all lead to the same Alfie and the same account.</p>
+  <div class="grid4">
+    <div class="reach">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg></div>
+      <h3>iMessage</h3>
+      <p>Text from your iPhone and your account is created on the spot.</p>
+      <p class="how" id="reach-imsg">Text <span class="num">hi</span> to <span class="num js-number">the number shown after sign-up</span></p>
+    </div>
+    <div class="reach">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z"/><path d="M4 7l8 6 8-6"/></svg></div>
+      <h3>Email</h3>
+      <p>Sign up with your email and your answers, approvals and documents arrive there too.</p>
+      <p class="how">Replying by email is coming soon. Use your chat page to talk back for now.</p>
+    </div>
+    <div class="reach">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="3"/><path d="M8 21h8"/></svg></div>
+      <h3>Web chat</h3>
+      <p>A private chat page on this site. Videos play in the thread and approvals are one tap.</p>
+      <p class="how"><a href="#signup">Sign up and your chat opens</a></p>
+    </div>
+    <div class="reach">
+      <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.700c.1 1 .4 1.9.700 2.800a2 2 0 0 1-.500 2.100L8.1 9.900a16 16 0 0 0 6 6l1.3-1.300a2 2 0 0 1 2.1-.400c.900.3 1.8.600 2.8.700a2 2 0 0 1 1.7 2z"/></svg></div>
+      <h3>Phone</h3>
+      <p>Alfie calls you when something could cost you money, and tells you the verified facts.</p>
+      <p class="how">Press 1 or say yes to approve</p>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="try" aria-labelledby="try-h" style="padding-top:0">
+  <p class="kicker">Things to try</p>
+  <h2 id="try-h">Seven things to send once you're in.</h2>
+  <p class="lead">Reply with the number, or just ask in your own words.</p>
+  <ul class="try">
+    <li><span class="k">1</span><div><b>Where did October's money go?</b><span>A 40-second video made for you, with the spreadsheet under it.</span></div></li>
+    <li><span class="k">2</span><div><b>How much should I put aside for tax?</b><span>Then approve the answer as the accountant with the YES code.</span></div></li>
+    <li><span class="k">3</span><div><b>What do the April 2027 tax changes mean for me?</b><span>A video and a before and after spreadsheet.</span></div></li>
+    <li><span class="k">4</span><div><b>A statement arrived a week late</b><span>Alfie picks it up and reconciles it against the bank.</span></div></li>
+    <li><span class="k">5</span><div><b>Is anything wrong in my books?</b><span>It finds what you didn't ask about, and flags anything costly.</span></div></li>
+    <li><span class="k">8</span><div><b>File my quarterly update</b><span>Prepared end to end. You give one approval.</span></div></li>
+    <li><span class="k">9</span><div><b>What's due?</b><span>Every deadline, from HMRC's own record for the client.</span></div></li>
+  </ul>
+</section>
+
+<footer class="site">
+  <div class="in">
+    <span>Alfie · built at the ALFRD Hackathon on Keane &amp; Keith synthetic data, Alfrd (CC BY 4.0)</span>
+    <span><a href="dashboard.html">Operator dashboard</a><a href="https://github.com/B-Divyesh/ALFRD" rel="noopener">GitHub</a></span>
+  </div>
+</footer>
 
 <script src="app.js"></script>
 <script>
@@ -124,14 +234,38 @@
     $("client-field").classList.toggle("hidden", role() === "accountant");
   }));
 
+  function showNumber(n) {
+    if (!n) return;
+    document.querySelectorAll(".js-number").forEach((el) => { el.textContent = pretty(n); });
+  }
+  function pretty(n) {
+    const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(n);
+    return m ? `+1 (${m[1]}) ${m[2]}-${m[3]}` : n;
+  }
+  fetch("/api/public/info").then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && d.chat_number) showNumber(d.chat_number); }).catch(() => {});
+
+  // Someone who already signed up on this device goes straight back to their chat.
+  const saved = localStorage.getItem("alfie.ukey");
+  if (saved) {
+    const a = document.createElement("a");
+    a.className = "optional"; a.href = "chat.html"; a.textContent = "Your chat";
+    document.querySelector("header.top nav").insertBefore(a, document.querySelector("header.top nav .btn"));
+  }
+
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     $("err").classList.add("hidden");
+    const name = $("name").value.trim();
+    if (!name) {
+      $("err").textContent = "Please add your name.";
+      $("err").classList.remove("hidden");
+      $("name").focus();
+      return;
+    }
     const body = {
+      name,
       org_name: $("org_name").value.trim(),
-      name: $("name").value.trim(),
       role: role(),
-      client: role() === "accountant" ? "" : $("client").value,
       phone: $("phone").value.trim(),
       whatsapp: $("whatsapp").value.trim(),
       imessage: $("imessage").value.trim(),
@@ -139,29 +273,38 @@
       preferred_channel: form.querySelector("input[name=pref]:checked").value,
       call_threshold_gbp: $("threshold").value === "" ? null : Number($("threshold").value),
     };
-    if (!body.org_name || !body.name) {
-      $("err").textContent = "Please add your practice and your name.";
-      $("err").classList.remove("hidden");
-      return;
-    }
+    if (role() === "client") body.client = $("client").value;
+    else body.client = "";
     $("submit").disabled = true;
+    $("submit").textContent = "Setting up your demo…";
     try {
       const out = await Alfie.api("/api/connect", { method: "POST", body });
       Alfie.setUser(out.user_id);
-      $("code").textContent = out.connect_code;
+      if (out.user_key) localStorage.setItem("alfie.ukey", out.user_key);
+      const chat = "chat.html" + (out.user_key ? "?ukey=" + encodeURIComponent(out.user_key) : "");
+      $("open-chat").href = chat;
+      if (out.chat_number) {
+        showNumber(out.chat_number);
+        $("done-num").textContent = pretty(out.chat_number);
+        $("done-number").classList.remove("hidden");
+      }
+      if ((out.welcome_sent || []).includes("email")) $("done-email").classList.remove("hidden");
       const link = out.telegram_link || "";
-      $("tg").innerHTML = link.startsWith("http")
-        ? `<a class="btn secondary" href="${Alfie.esc(link)}" target="_blank" rel="noopener">Link Telegram</a>`
-        : `<span class="muted">${Alfie.esc(link)}</span>`;
-      $("dash").href = "dashboard.html?user=" + encodeURIComponent(out.user_id);
+      if (body.preferred_channel === "telegram" && link) {
+        $("done-tg").innerHTML = link.startsWith("http")
+          ? `Telegram: <a href="${Alfie.esc(link)}" target="_blank" rel="noopener">tap to link your chat</a>`
+          : Alfie.esc(link);
+        $("done-tg").classList.remove("hidden");
+      }
       form.classList.add("hidden");
       $("done").classList.remove("hidden");
-      $("done").scrollIntoView({ behavior: "smooth" });
+      if (out.user_key && body.preferred_channel !== "telegram") setTimeout(() => { location.href = chat; }, 1500);
     } catch (err) {
-      $("err").textContent = "Couldn't connect: " + err.message;
+      $("err").textContent = "Couldn't sign you up: " + err.message;
       $("err").classList.remove("hidden");
     } finally {
       $("submit").disabled = false;
+      $("submit").textContent = "Start the demo";
     }
   });
 })();

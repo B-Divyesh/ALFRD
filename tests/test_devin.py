@@ -126,8 +126,8 @@ def test_start_task_polls_and_delivers_structured_output(env):
     asyncio.run(go())
     assert store.one("SELECT status, result FROM tasks WHERE id=?", (tid,))["status"] == "done"
     msg = store.one("SELECT * FROM outbox WHERE to_addr='555'")
-    assert "Put aside £X (cert: c1)" in msg["body"] and "Workbook: https://p/s/t" in msg["body"]
-    assert "Devin session: https://app.devin.ai/sessions/1" in msg["body"]
+    assert "Put aside £X" in msg["body"] and "cert" not in msg["body"] and "Workbook: https://p/s/t" in msg["body"]
+    assert "app.devin.ai" not in msg["body"], "the person is never sent to Devin's site"
     rows = devin.list_sessions()
     assert rows[0]["session_id"] == "devin-1" and rows[0]["status"] == "running/finished"
 
@@ -158,3 +158,34 @@ def test_prompt_contains_rules_and_endpoints(env):
     assert "/api/agent/tasks/tsk_1/result" in p
     assert "Never compute" in p and "requires_confirmation=true" in p
     assert "How much should I put aside for tax?" in p
+
+
+def test_progress_pings_while_a_task_runs(tmp_path, monkeypatch):
+    """Every few seconds the person hears what is happening, and the pings stop when the task is done."""
+    import asyncio
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DRY_RUN", "1")
+    monkeypatch.setenv("DEVIN_PROGRESS_SECONDS", "0.05")
+    from alfie import config
+
+    config.reload_settings()
+    from alfie.agent import devin
+    from alfie.core import store
+
+    store.init_db()
+    with store.db() as conn:
+        conn.execute("INSERT INTO orgs (id, name, created) VALUES ('o','K',0)")
+        conn.execute("INSERT INTO users (id, org_id, name, role, client, preferred_channel, created) VALUES ('u','o','Helen','client','carter','web',0)")
+        conn.execute("INSERT INTO tasks (id, created, user_id, kind, status, request, updated) VALUES ('t1',0,'u','devin','running','q',0)")
+
+    async def run():
+        ping = asyncio.create_task(devin.progress_pings("t1"))
+        await asyncio.sleep(0.13)
+        with store.db() as conn:
+            conn.execute("UPDATE tasks SET status='done' WHERE id='t1'")
+        await asyncio.wait_for(ping, 2)
+
+    asyncio.run(run())
+    bodies = [r["body"] for r in store.rows("SELECT body FROM outbox ORDER BY created")]
+    assert 1 <= len(bodies) <= 3 and bodies[0].startswith("… Still on it")

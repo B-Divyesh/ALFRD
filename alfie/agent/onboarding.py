@@ -1,0 +1,126 @@
+"""Sign-up and the guided demo.
+
+Two ways in, same result:
+  * text (or email) Alfie from any address it has not seen: an account is created on the spot;
+  * sign up on the website: the same account, plus a private chat page.
+
+Every new account is a demo on Helen Carter's books (the Keane & Keith pack). The person plays
+Helen, and her accountant Fiona too, so approvals and urgent alerts reach them as well: the
+reviewer persona is created at the same addresses.
+"""
+from __future__ import annotations
+
+import secrets
+from typing import Any
+
+from alfie import config
+from alfie.core import store
+
+DEMO_CLIENT = "carter"
+ADDRESS_FIELD = {"imessage": "imessage", "whatsapp": "whatsapp", "telegram": "telegram_chat_id", "email": "email"}
+
+
+def ensure_columns() -> None:
+    store.init_db()
+    for col in ("user_key TEXT DEFAULT ''", "email TEXT DEFAULT ''"):
+        try:
+            with store.db() as conn:
+                conn.execute(f"ALTER TABLE users ADD COLUMN {col}")
+        except Exception:
+            pass  # already there
+
+
+def bare(addr: str) -> str:
+    return (addr or "").replace("whatsapp:", "").strip()
+
+
+def user_key(user_id: str) -> str:
+    """A private key for one person's web chat (created on first use)."""
+    ensure_columns()
+    row = store.one("SELECT user_key FROM users WHERE id=?", (user_id,))
+    if not row:
+        return ""
+    if row["user_key"]:
+        return row["user_key"]
+    key = secrets.token_urlsafe(24)
+    with store.db() as conn:
+        conn.execute("UPDATE users SET user_key=? WHERE id=?", (key, user_id))
+    return key
+
+
+def user_for_key(key: str) -> dict[str, Any] | None:
+    ensure_columns()
+    return store.one("SELECT * FROM users WHERE user_key=? AND user_key != ''", ((key or "").strip(),)) if key else None
+
+
+def chat_url(user_id: str) -> str:
+    return f"{config.settings.public_base_url}/app/chat.html?ukey={user_key(user_id)}"
+
+
+def chat_number() -> str:
+    return config.settings.linq_from_number
+
+
+def ensure_reviewer(user: dict[str, Any]) -> dict[str, Any]:
+    """The accountant persona for this account's organisation, created at the same addresses if missing."""
+    ensure_columns()
+    existing = store.one("SELECT * FROM users WHERE org_id=? AND role='accountant' ORDER BY created LIMIT 1", (user["org_id"],))
+    if existing:
+        return existing
+    rid = store.new_id("usr")
+    with store.db() as conn:
+        conn.execute(
+            "INSERT INTO users (id, org_id, name, role, client, phone, telegram_chat_id, whatsapp, imessage, email, preferred_channel, created)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (rid, user["org_id"], "Fiona Keane", "accountant", "", user.get("phone", ""), user.get("telegram_chat_id", ""),
+             user.get("whatsapp", ""), user.get("imessage", ""), user.get("email", ""), user.get("preferred_channel", "web"), store.now()))
+    return store.one("SELECT * FROM users WHERE id=?", (rid,))
+
+
+def signup_from_message(channel: str, sender: str) -> dict[str, Any]:
+    """Create a demo account for an address Alfie has not seen before."""
+    ensure_columns()
+    addr = bare(sender)
+    org_id, uid = store.new_id("org"), store.new_id("usr")
+    fields = {"phone": addr if channel in ("imessage", "whatsapp") and addr.startswith("+") else "",
+              "telegram_chat_id": "", "whatsapp": "", "imessage": "", "email": ""}
+    fields[ADDRESS_FIELD.get(channel, "imessage")] = addr.lower() if channel == "email" else addr
+    with store.db() as conn:
+        conn.execute("INSERT INTO orgs (id, name, created) VALUES (?,?,?)", (org_id, f"Alfie demo {addr[-4:]}", store.now()))
+        conn.execute(
+            "INSERT INTO users (id, org_id, name, role, client, phone, telegram_chat_id, whatsapp, imessage, email, preferred_channel, created)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (uid, org_id, "Helen Carter", "client", DEMO_CLIENT, fields["phone"], fields["telegram_chat_id"], fields["whatsapp"],
+             fields["imessage"], fields["email"], channel, store.now()))
+    user = store.one("SELECT * FROM users WHERE id=?", (uid,))
+    ensure_reviewer(user)
+    store.audit("signup", "account_created", {"user": uid, "channel": channel})
+    return user
+
+
+WELCOME = (
+    "Welcome to Alfie - your finance team, in a message.\n\n"
+    "You're trying it on a demo client's books: Helen Carter, a landlord with three flats. "
+    "You play Helen, and her accountant Fiona too, so approvals and urgent alerts come to you as well.\n\n"
+    "Three things to try first:\n"
+    "- Reply 1 and I'll send a short video on where October's money went.\n"
+    "- Reply 2 to ask how much to put aside for tax, then approve the answer with the YES code.\n"
+    "- Reply 5 and I'll check the books and flag anything costly.\n"
+)
+
+
+def welcome_text(user: dict[str, Any]) -> str:
+    from alfie.agent import demo
+
+    return WELCOME + "\n" + demo.MENU.format(first=(user.get("name") or "there").split()[0])
+
+
+async def welcome(user: dict[str, Any], channel: str, to: str) -> str:
+    """Send the welcome and the demo menu, and open the menu so a bare number picks an option."""
+    from alfie.agent import demo
+    from alfie.channels import base as channels
+
+    text = welcome_text(user)
+    demo.set_state(user["id"], menu_at=store.now(), awaiting="")
+    await channels.send(channel, to, text)
+    return text

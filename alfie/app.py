@@ -27,6 +27,7 @@ ROUTERS = [
     "alfie.api.files_routes",
     "alfie.api.connect_routes",
     "alfie.api.twiml_routes",
+    "alfie.api.me_routes",
 ]
 
 _loaded: dict[str, str] = {}
