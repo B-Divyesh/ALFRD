@@ -232,9 +232,15 @@ async def call_twilio(brief: CallBrief) -> tuple[str, dict[str, Any]]:
 
 def decision_from_speech(speech: str) -> str:
     """Map a spoken answer to approve | decline | callback (used by the Twilio fallback)."""
-    t = f" {(speech or '').lower()} "
-    if any(w in t for w in (" no ", " don't ", " do not ", " stop ", " leave it ", " not now ", "nope")):
+    import re
+
+    t = " " + re.sub(r"[^a-z']+", " ", (speech or "").lower()).strip() + " "  # "Go ahead." -> " go ahead "
+    if any(w in t for w in (" not sure ", " call me back ", " call back ", " later ", " let me think ", " don't know ", " maybe ",
+                            " need to check ", " speak to ", " talk to ")):
+        return "callback"  # hesitation is never taken as a yes
+    if any(w in t for w in (" no ", " don't ", " do not ", " stop ", " leave it ", " not now ", " nope ", " decline ", " cancel ")):
         return "decline"
-    if any(w in t for w in (" yes ", " yeah ", " yep ", " go ahead ", " please do ", " okay ", " ok ", " sure ", " confirm")):
+    if any(w in t for w in (" yes ", " yeah ", " yep ", " yup ", " go ahead ", " please do ", " do it ", " send it ", " okay ", " ok ",
+                            " sure ", " confirm ", " approve ", " approved ", " absolutely ", " correct ", " go for it ")):
         return "approve"
     return "callback"

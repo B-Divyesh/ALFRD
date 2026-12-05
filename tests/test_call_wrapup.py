@@ -70,3 +70,20 @@ def test_no_decision_leaves_it_open_with_a_code(world):
     new = _bodies()[before:]
     assert len(new) == 1 and f"YES {dispatch.short_code(task_id)}" in new[0][1] and "didn't catch a decision" in new[0][1]
     assert store.one("SELECT status FROM tasks WHERE id=?", (task_id,))["status"] == "awaiting_confirmation"
+
+
+def test_spoken_answers_and_one_wrapup_per_call(world):
+    from alfie.channels import voice
+    from alfie.core import dispatch
+
+    assert voice.decision_from_speech("Go ahead.") == "approve"
+    assert voice.decision_from_speech("Yes, please!") == "approve"
+    assert voice.decision_from_speech("No, leave it.") == "decline"
+    assert voice.decision_from_speech("I'm not sure, call me back") == "callback"
+    event_id, _ = world
+    before = len(_bodies())
+    asyncio.run(dispatch.handle_call_result(event_id, "hung up", {"call_id": "CA1"}))
+    asyncio.run(dispatch.handle_call_result(event_id, "hung up (reported again)", {"call_id": "CA1"}))
+    assert len(_bodies()) == before + 1, "one wrap-up for the first call"
+    asyncio.run(dispatch.handle_call_result(event_id, "second call, still no answer", {"call_id": "CA2"}))
+    assert len(_bodies()) == before + 2, "a later call gets its own wrap-up"

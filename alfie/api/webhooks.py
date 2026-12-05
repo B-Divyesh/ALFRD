@@ -353,12 +353,14 @@ async def twilio_voice_gather(request: Request, event_id: str = Query(default=""
     speech = speech or (f"pressed {digit}" if digit else "")
     if noinput:  # the person never answered the question: leave it open and send the YES/NO follow-up
         if event_id:
-            await _run(request, dispatch.handle_call_result(event_id, "no answer to the question on the call", {}))
+            await _run(request, dispatch.handle_call_result(event_id, "no answer to the question on the call",
+                                                            {"call_id": params.get("CallSid", "")}))
         bye = "I didn't catch an answer, so I've left it open and sent you the details by message. Goodbye."
         return Response(content=f'<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="Polly.Amy-Neural" language="en-GB">{bye}</Say></Response>',
                         media_type="application/xml")
     if event_id:
-        await _run(request, dispatch.handle_call_result(event_id, f"user: {speech}", {"decision": decision, "note": speech}))
+        await _run(request, dispatch.handle_call_result(event_id, f"user: {speech}", {"decision": decision, "note": speech,
+                                                                                    "call_id": params.get("CallSid", "")}))
     reply = {
         "approve": "Thank you. I'll go ahead and send you the details by message.",
         "decline": "No problem. I'll leave it for Fiona to review and message you the details.",

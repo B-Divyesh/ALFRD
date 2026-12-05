@@ -419,7 +419,8 @@ async def handle_call_result(event_id: str, transcript: str, collected: dict[str
     outcome = ""
     if task and task["status"] == "awaiting_confirmation" and decision in ("approve", "decline"):
         outcome = await handle_confirmation(task["id"], decision == "approve", via="voice")
-    wrapped = store.one("SELECT id FROM audit WHERE action='call_wrapup' AND detail=?", (event_id,))
+    wrap_key = f"{event_id}:{collected.get('call_id', '')}"  # one wrap-up per call, however many times it is reported
+    wrapped = store.one("SELECT id FROM audit WHERE action='call_wrapup' AND detail=?", (wrap_key,))
     if wrapped and not outcome:
         return  # the second notification for the same call: nothing new to say
     user = get_user(event["user_id"])
@@ -440,7 +441,7 @@ async def handle_call_result(event_id: str, transcript: str, collected: dict[str
     ch, addr = address_for(user)
     await channels.send(ch, addr, persona_prefix(user, ch, addr) + "\n".join(lines),
                         links=[Link("Details and evidence", event_link(event_id))], event_id=event_id)
-    store.audit("voice", "call_wrapup", event_id)
+    store.audit("voice", "call_wrapup", wrap_key)
 
 
 def _is_audio_media(msg: InboundMessage, i: int, media: str) -> bool:
