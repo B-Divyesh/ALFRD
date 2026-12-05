@@ -39,6 +39,7 @@ INTENTS: list[tuple[str, re.Pattern]] = [
     ("close", re.compile(r"\b(quarter|quarterly|mtd|update|close|books|figures|profit)\b", re.I)),
     ("chase", re.compile(r"\b(missing|chase|outstanding|need from me|what do you need|open items?)\b", re.I)),
     ("issues", re.compile(r"\b(issues?|problems?|anything wrong|check|risks?|anomal\w*)\b", re.I)),
+    ("status", re.compile(r"\b(status|progress|open items?|still open|waiting|pending|queue|what'?s open|anything (open|waiting)|what needs me)\b", re.I)),
     ("help", re.compile(r"^\s*(help|\?|what can you do)\s*$", re.I)),
 ]
 
@@ -200,6 +201,8 @@ async def answer(user: dict[str, Any], msg: InboundMessage) -> str:
     try:
         if intent == "help":
             return await _reply(user, msg, HELP)
+        if intent == "status":
+            return await _reply(user, msg, _status_text(user))
         if intent == "advise":
             return await _advise(user, msg)
         if intent == "close":
@@ -234,6 +237,26 @@ async def answer(user: dict[str, Any], msg: InboundMessage) -> str:
     except LookupError as e:
         return await _reply(user, msg, str(e))
     return await _open_ended(user, msg)
+
+
+def _status_text(user: dict[str, Any]) -> str:
+    """Plain status answer: what is open for this person, worst first."""
+    uid = user["id"]
+    events = store.rows(
+        "SELECT title, severity, status FROM events WHERE user_id=? AND status!='done' ORDER BY created DESC LIMIT 5", (uid,))
+    tasks = store.rows(
+        "SELECT id, kind, status FROM tasks WHERE user_id=? AND status='awaiting_confirmation' ORDER BY created DESC LIMIT 5", (uid,))
+    if not events and not tasks:
+        return "Nothing is open on your side right now. I'll message you the moment something needs a decision."
+    rank = {"critical": 0, "high": 1, "normal": 2, "low": 3}
+    lines = ["Here is what is open for you:"]
+    for e in sorted(events, key=lambda r: rank.get(str(r.get("severity") or "normal").lower(), 2)):
+        lines.append(f"- [{str(e.get('severity') or 'normal').upper()}] {e.get('title')} ({e.get('status')})")
+    for t in tasks:
+        code = str(t["id"]).split("_")[-1][:6].upper()
+        lines.append(f"- Waiting on your yes/no: {t.get('kind') or 'decision'} - reply YES {code} or NO {code}")
+    lines.append("Anything with a code needs an explicit yes before I act.")
+    return "\n".join(lines)
 
 
 HELP = ("I watch your records and tell you what matters: I'll call if something could cost a lot, message you for anything you "
