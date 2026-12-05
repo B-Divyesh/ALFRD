@@ -125,10 +125,59 @@ WELCOME = (
 )
 
 
+CLIENT_WORDS = {
+    "carter": ("carter", "helen", "landlord", "flats"),
+    "larkhall": ("larkhall", "maya", "fernandes", "coffee", "roaster", "roasters"),
+    "hughes": ("hughes", "sam", "builder", "build"),
+    "marram-moth": ("marram", "moth", "ellie", "marsh", "prints", "homeware"),
+    "jordan-lee": ("jordan", "lee", "designer", "freelancer", "freelance"),
+}
+
+
+def resolve_client(text: str) -> str:
+    """'larkhall', 'be Sam', 'the coffee roaster' -> a client id, or '' if it names none of them."""
+    words = set(re.findall(r"[a-z]+", (text or "").lower()))
+    hits = [cid for cid, keys in CLIENT_WORDS.items() if words & set(keys)]
+    return hits[0] if len(hits) == 1 else ""
+
+
+def clients_text() -> str:
+    from alfie.engine import generic_engine as ge
+
+    rows = [f"- {spec['person']} ({cid}): {spec['line']}" for cid, spec in ge.CLIENTS.items()]
+    return ("You can be any of Keane & Keith's five clients. Say \"be Sam\" or \"switch to larkhall\":\n" + "\n".join(rows))
+
+
 def welcome_text(user: dict[str, Any]) -> str:
     from alfie.agent import demo
 
-    return WELCOME + "\n" + demo.MENU.format(first=(user.get("name") or "there").split()[0])
+    client = user.get("client") or DEMO_CLIENT
+    if client == DEMO_CLIENT:
+        return WELCOME + "\n" + demo.menu_text(user)
+    from alfie.engine import generic_engine as ge
+
+    person, business = ge.owner(client)
+    return (f"Welcome to Alfie - your finance team, in a message.\n\n"
+            f"You're now {person} of {business}. {ge.CLIENTS[client]['line']} "
+            "You play the accountant, Fiona, too, so anything she should see comes to you as well.\n\n" + demo.menu_text(user))
+
+
+def set_client(user: dict[str, Any], client: str) -> str:
+    """Become another of the firm's clients: the client persona takes that client's name and books. Returns the welcome."""
+    from alfie.agent import demo
+    from alfie.engine import generic_engine as ge
+
+    if not ge.known(client):
+        raise LookupError(f"I don't have a client called {client!r}. " + clients_text())
+    ensure_columns()
+    persona = store.one("SELECT * FROM users WHERE org_id=? AND role='client' ORDER BY created LIMIT 1", (user["org_id"],)) or user
+    with store.db() as conn:
+        conn.execute("UPDATE users SET client=?, name=? WHERE id=?", (client, ge.owner(client)[0], persona["id"]))
+    persona = store.one("SELECT * FROM users WHERE id=?", (persona["id"],))
+    ensure_reviewer(persona)
+    demo.set_state(persona["id"], menu_at=store.now(), awaiting="")
+    store.audit("signup", "client_switched", {"user": persona["id"], "client": client})
+    return welcome_text(persona)
 
 
 async def welcome(user: dict[str, Any], channel: str, to: str) -> str:

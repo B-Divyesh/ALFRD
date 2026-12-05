@@ -65,10 +65,11 @@ async def record_web(user_id: str, text: str, links: list | None = None, attachm
         return
     recent = store.rows("SELECT body FROM outbox WHERE channel='web' AND to_addr=? AND created >= ?",
                         (user_id, since if since is not None else store.now() - 5))
+    squash = lambda t: " ".join((t or "").split())  # noqa: E731  (ignore spacing and blank lines)
+    mine = squash(text)
     for r in recent:  # the same reply, with or without its link lines appended
-        body = (r["body"] or "").strip()
-        if body and (body == text or (text.startswith(body) and text[len(body):].startswith("\n"))
-                     or (body.startswith(text) and body[len(text):].startswith("\n"))):
+        body = squash(r["body"])
+        if body and (body == mine or mine.startswith(body[:400]) or body.startswith(mine[:400])):
             return
     await channels.send("web", user_id, text, links=list(links or []), attachments=list(attachments or []))
 
@@ -187,6 +188,32 @@ def whoami(user: dict[str, Any] = Depends(me)) -> dict[str, Any]:
     return {"user": {"id": c["id"], "name": c["name"], "role": c["role"], "client": c["client"]},
             "org_id": user["org_id"], "chat_number": onboarding.chat_number(),
             "personas": [{"id": p["id"], "name": p["name"], "role": p["role"]} for p in mine]}
+
+
+@router.get("/api/me/clients")
+def my_clients(user: dict[str, Any] = Depends(me)) -> dict[str, Any]:
+    """The five Keane & Keith clients the demo can be run as, and which one this account is now."""
+    from alfie.engine import generic_engine as ge
+
+    return {"current": client_persona(user).get("client") or "carter",
+            "clients": [{"id": cid, "person": spec["person"], "business": spec["business"], "line": spec["line"]}
+                        for cid, spec in ge.CLIENTS.items() if ge.known(cid)]}
+
+
+class ClientBody(BaseModel):
+    client: str
+
+
+@router.post("/api/me/client")
+async def switch_client(body: ClientBody, user: dict[str, Any] = Depends(me)) -> dict[str, Any]:
+    """Become another client: the account's client persona takes that client's name and books, and the welcome is sent."""
+    try:
+        welcome = onboarding.set_client(user, body.client.strip().lower())
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    c = client_persona(user)
+    await record_web(c["id"], welcome)
+    return {"ok": True, "client": c["client"], "name": c["name"]}
 
 
 @router.get("/api/me/feed")

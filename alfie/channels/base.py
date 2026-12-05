@@ -92,11 +92,17 @@ def live_send_blocked(channel: str, to: str) -> str:
         wrote_first = store.one("SELECT 1 AS x FROM inbox WHERE sender IN (?, ?) LIMIT 1", (_bare(to), "whatsapp:" + _bare(to)))
         if not wrote_first:
             return "not in LIVE_ALLOWLIST"
-    cap = int(os.environ.get("TWILIO_MAX_SENDS_PER_HOUR", "40") or 40)
+    # Hourly caps protect paid credit: Twilio channels (WhatsApp, calls) are tight; iMessage has its own generous cap.
+    if channel == "imessage":
+        cap = int(os.environ.get("IMESSAGE_MAX_SENDS_PER_HOUR", "600") or 600)
+    elif channel in ("whatsapp", "voice"):
+        cap = int(os.environ.get("TWILIO_MAX_SENDS_PER_HOUR", "40") or 40)
+    else:
+        return ""
     row = store.one("SELECT COUNT(*) AS n FROM outbox WHERE channel=? AND dry_run=0 AND ok=1 AND created > ?",
                     (channel, store.now() - 3600))
     if row and row["n"] >= cap:
-        return "budget"
+        return "hourly limit reached"
     return ""
 
 

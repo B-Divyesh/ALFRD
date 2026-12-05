@@ -441,6 +441,56 @@ BUILDERS = {"october_payout": _october, "chancellor_2027": _chancellor, "tax_bil
             "deposit_explained": _deposit, "architect_explained": _architect, "mortgage_explained": _mortgage}
 
 
+def cash_explainer(client: str):
+    """A builder for 'where your money went, September to November' for any client, from their bank lines."""
+    kind = f"cash_{client}"
+
+    def builder(proofs) -> dict[str, Any]:
+        from alfie.engine import generic_engine as ge
+
+        d = ge._compute(client)
+        ge.add_claims(proofs, d)
+        first = d["name"].split()[0]
+        best = max(d["months"], key=lambda m: m["in_p"])
+        payer = d["top_payers"][0] if d["top_payers"] else None
+        payee = d["top_payees"][0] if d["top_payees"] else None
+        moved = f"rose by {fmt_p(d['net_p'])}" if d["net_p"] >= 0 else f"fell by {fmt_p(-d['net_p'])}"
+        script = (f"Hi {first}. Here's where your money went from September to November. {fmt_p(d['in_p'])} came in and "
+                  f"{fmt_p(d['out_p'])} went out, so your account {moved}. {best['month']} was your strongest month, with {fmt_p(best['in_p'])} coming in. "
+                  + (f"Your biggest source of money was {payer['counterparty']}, at {fmt_p(payer['amount_p'])}. " if payer else "")
+                  + (f"Your biggest cost was {payee['counterparty']}, at {fmt_p(payee['amount_p'])}. " if payee else "")
+                  + "Every figure is checked against your bank lines.")
+        scenes = [
+            {"type": "title", "title": KINDS[kind]["title"], "subtitle": d["business"], "weight": 0.9},
+            {"type": "bullets", "title": "In and out", "weight": 2.2, "items": [
+                f"Money in: {fmt_p(d['in_p'])}", f"Money out: {fmt_p(d['out_p'])}",
+                f"Your account {moved}"]},
+            {"type": "bullets", "title": "Month by month", "weight": 2.2, "items": [
+                f"{m['month']}: {fmt_p(m['in_p'])} in, {fmt_p(m['out_p'])} out" for m in d["months"]]},
+            {"type": "bullets", "title": "The big ones", "weight": 2.0, "items": (
+                ([f"Biggest source: {payer['counterparty']}, {fmt_p(payer['amount_p'])}"] if payer else [])
+                + ([f"Biggest cost: {payee['counterparty']}, {fmt_p(payee['amount_p'])}"] if payee else [])
+                + ([f"Taken out by you: {fmt_p(d['own_out_p'])}"] if d.get("own_out_p") else []))},
+            {"type": "end", "title": "Every figure checked", "weight": 0.9, "lines": [
+                "Each total adds up from your bank lines.", "Proved by the Lean kernel."]},
+        ]
+        excel = ge.doc_spec({**ge._public(d), "proofs": None})
+        return {"script": script, "captions": _sentences(script), "scenes": scenes, "excel": excel}
+
+    return builder
+
+
+for _client in ("larkhall", "hughes", "marram-moth", "jordan-lee"):
+    KINDS[f"cash_{_client}"] = {"title": "Where your money went, September to November",
+                                "one_line": "Money in and out for the three months, the biggest source and the biggest cost."}
+    BUILDERS[f"cash_{_client}"] = cash_explainer(_client)
+
+
+def kind_for_client(client: str, text: str = "") -> str:
+    """The right explainer for this client: Helen has nine, every other client has their cash video."""
+    return kind_for(text) if client == "carter" else f"cash_{client}"
+
+
 def kind_for(text: str) -> str:
     """Pick the video that fits what the person asked for."""
     t = (text or "").lower()

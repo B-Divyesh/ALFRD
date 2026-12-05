@@ -6,6 +6,19 @@
   <title>Alfie · Your finance team, in a message</title>
   <meta name="description" content="Ask Alfie about your tax, your books or a filing. It reads your statements, proves every number, and answers in a message.">
   <link rel="stylesheet" href="styles.css">
+  <style>
+    .who-picker{border:0;padding:0;margin:14px 0 6px}
+    .who-picker legend{font-weight:600;font-size:14px;color:#0E1320;margin-bottom:8px;padding:0}
+    .who-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+    .who-card{text-align:left;border:1px solid #D5DBEA;background:#fff;border-radius:14px;padding:10px 12px;cursor:pointer;font:inherit;
+      transition:border-color .15s ease,box-shadow .15s ease,background .15s ease}
+    .who-card b{display:block;font-size:14px;color:#0E1320}
+    .who-card span{display:block;font-size:12px;color:#5B6478;margin-top:2px}
+    .who-card:hover{border-color:#2F5BD3}
+    .who-card.on{border-color:#2F5BD3;background:#EEF2FD;box-shadow:0 0 0 3px rgba(47,91,211,.12)}
+    .who-card:focus-visible{outline:3px solid #9DB5F5;outline-offset:2px}
+    .who-note{font-size:12px;color:#5B6478;margin:8px 0 0}
+  </style>
 </head>
 <body class="landing">
 <header class="top">
@@ -45,6 +58,18 @@
               <input id="phone" type="tel" placeholder="+44 7700 900318" autocomplete="tel">
             </div>
           </div>
+
+          <fieldset class="who-picker">
+            <legend>Which client are you?</legend>
+            <div class="who-cards" role="radiogroup" aria-label="Which client are you?">
+              <button type="button" class="who-card on" role="radio" aria-checked="true" data-client="carter"><b>Helen Carter</b><span>Landlord, three flats · the full demo</span></button>
+              <button type="button" class="who-card" role="radio" aria-checked="false" data-client="larkhall"><b>Maya Fernandes</b><span>Larkhall Coffee Roasters</span></button>
+              <button type="button" class="who-card" role="radio" aria-checked="false" data-client="hughes"><b>Sam Hughes</b><span>Hughes Build &amp; Renovate</span></button>
+              <button type="button" class="who-card" role="radio" aria-checked="false" data-client="marram-moth"><b>Ellie Marsh</b><span>Marram &amp; Moth, online shop</span></button>
+              <button type="button" class="who-card" role="radio" aria-checked="false" data-client="jordan-lee"><b>Jordan Lee</b><span>Freelance motion designer</span></button>
+            </div>
+            <p class="who-note">You can switch at any time in the chat.</p>
+          </fieldset>
 
           <details class="more">
             <summary>More options</summary>
@@ -310,5 +335,16 @@
 })();
 </script>
   <script src="help.js" defer></script>
+  <script>
+    // "Which client are you?" cards drive the client field of the sign-up form
+    document.querySelectorAll(".who-card").forEach(function (card) {
+      card.addEventListener("click", function () {
+        document.querySelectorAll(".who-card").forEach(function (c) { c.classList.remove("on"); c.setAttribute("aria-checked", "false"); });
+        card.classList.add("on"); card.setAttribute("aria-checked", "true");
+        var sel = document.getElementById("client");
+        if (sel) sel.value = card.dataset.client;
+      });
+    });
+  </script>
 </body>
 </html>

@@ -112,6 +112,17 @@ async def client_context(client: str) -> Any:
         prof = config.settings.pack_dir / "clients" / client / "PROFILE.md"
         return prof.read_text() if prof.exists() else ""
 
+    if client != "carter":
+        try:
+            overview_, issues_, chase_, due_, pipe, prof = await asyncio.gather(
+                asyncio.to_thread(orchestrator.cached, "overview", client), asyncio.to_thread(orchestrator.cached, "issues", client),
+                asyncio.to_thread(orchestrator.cached, "chase", client), asyncio.to_thread(orchestrator.cached, "deadlines", client),
+                asyncio.to_thread(context.pipeline_summary, client), asyncio.to_thread(profile_text))
+            digest = await asyncio.to_thread(context.digest, client)
+        except LookupError as e:
+            raise HTTPException(404, str(e))
+        return _jsonable({"digest": digest, "overview": overview_, "issues": issues_, "chase": chase_, "deadlines": due_,
+                          "pipeline": pipe, "profile": prof})
     try:
         close_, advise_, issues_, chase_, pipe, prof = await asyncio.gather(
             asyncio.to_thread(orchestrator.cached, "close", client), asyncio.to_thread(orchestrator.cached, "advise", client),

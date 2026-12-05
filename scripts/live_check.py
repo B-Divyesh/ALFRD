@@ -99,13 +99,18 @@ def main() -> None:
     check("Excel on request", bool(m), f"{s:.1f}s")
     m, s = ask("9", txt("due 7 Feb 2027"))
     check("what's due, from HMRC's record", bool(m), f"{s:.1f}s")
-    m, s = ask("2", txt("Fiona is checking"))
-    check("tax question goes to the accountant first", bool(m), f"{s:.1f}s")
-    _, dec = feed()
-    adv = next((d for d in dec if "Send this answer" in (d.get("proposed_action") or "")), None)
-    rep = c.post("/api/me/decide", headers=H, json={"task_id": adv["task_id"], "approved": True}).json() if adv else {}
-    time.sleep(1)
-    check("approve -> the answer arrives", any("£6,979.11" in (i.get("text") or "") for i in feed()[0] if i.get("kind") == "out"), rep.get("reply", "")[:50])
+    m, s = ask("2", lambda i: "£6,979.11" in (i.get("text") or "") or "Fiona is checking" in (i.get("text") or ""))
+    direct = bool(m) and "£6,979.11" in (m.get("text") or "")
+    check("tax question answered" + (" straight away" if direct else " (waiting for the accountant)"), bool(m), f"{s:.1f}s")
+    if not direct:
+        _, dec = feed()
+        adv = next((d for d in dec if "Send this answer" in (d.get("proposed_action") or "")), None)
+        rep = c.post("/api/me/decide", headers=H, json={"task_id": adv["task_id"], "approved": True}).json() if adv else {}
+        time.sleep(1)
+        check("approve -> the answer arrives", any("£6,979.11" in (i.get("text") or "") for i in feed()[0] if i.get("kind") == "out"), rep.get("reply", "")[:50])
+    else:
+        waiting = [d.get("title", "") for d in feed()[1]]
+        check("only the costly item is waiting for a yes", all("deposit" in w.lower() or "quarterly update" in w.lower() for w in waiting), "; ".join(w[:40] for w in waiting) or "nothing waiting")
     m, s = ask("8", txt("quarterly update for HMRC is prepared"))
     check("file my quarterly update: prepared, waiting for one approval", bool(m) and any("ready to send" in (d.get("proposed_action") or "") for d in feed()[1]), f"{s:.1f}s")
     d = c.post("/api/me/demo/call", headers=H, params={} if a.call else {"dry": 1}).json()

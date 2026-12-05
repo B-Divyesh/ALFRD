@@ -40,7 +40,34 @@ MENU = (
     "Or just ask me anything."
 )
 
+GENERIC_MENU = (
+    "Hi {first}! I'm Alfie, your Keane & Keith assistant. I've read {business}'s bank lines, the questions the firm has asked "
+    "you and HMRC's record. Pick something to try (reply with the number):\n\n"
+    "1 Where did the money go these three months? (short video + Excel)\n"
+    "2 What do you still need from me?\n"
+    "3 What's due, and when?\n"
+    "4 Anything odd in my bank?\n"
+    "5 Send me a spreadsheet and a deck\n\n"
+    "Or just ask me anything. Say \"clients\" to be someone else."
+)
+
+# "be Sam", "switch to larkhall", "I'm Maya": at most three words after the verb, so ordinary sentences never switch client
+SWITCH = re.compile(r"^\s*(?:switch(?: me)? to|be|become|i'?m|i am|make me|change to|client)\s+(?:the\s+)?(\S+(?:\s+\S+){0,2})\s*[.!]*$", re.I)
+
+
+def menu_text(user: dict[str, Any]) -> str:
+    """The numbered menu for whichever client this person is."""
+    first = (user.get("name") or "there").split()[0]
+    client = user.get("client") or "carter"
+    if client == "carter":
+        return MENU.format(first=first)
+    from alfie.engine import generic_engine as ge
+
+    return GENERIC_MENU.format(first=first, business=ge.owner(client)[1])
+
+
 NEXT = {
+    0: "Next: reply 2 for what the firm still needs from you, 3 for what's due, or menu.",
     1: "Next: reply 3 for the April 2027 changes, 5 to check your books, or menu.",
     2: "Next: reply 1 to see where October's money went, or menu.",
     3: "Next: reply 2 for how much to put aside, or menu.",
@@ -103,9 +130,20 @@ async def handle(user: dict[str, Any], msg: InboundMessage) -> str | None:
     """Return a reply if the demo handled the message, else None."""
     text = (msg.text or "").strip()
     word = re.sub(r"[^a-z]", "", text.lower())
+    from alfie.agent import onboarding
+
+    if word in ("clients", "client", "switch", "whoami", "who"):
+        return await _say(msg, onboarding.clients_text())
+    sw = SWITCH.match(text)
+    if sw:
+        target = onboarding.resolve_client(sw.group(1))
+        if target:
+            welcome = onboarding.set_client(user, target)
+            set_state(user["id"], menu_at=store.now(), awaiting="")
+            return await _say(msg, welcome)
     if (word in TRIGGERS and len(text) <= 12) or text.lower().startswith("join "):  # the sandbox join opens the menu
         set_state(user["id"], menu_at=store.now(), awaiting="")
-        return await _say(msg, MENU.format(first=(user.get("name") or "there").split()[0]))
+        return await _say(msg, menu_text(user))
     m = re.fullmatch(r"\s*([1-9])\s*[.)]?\s*", text)
     st = _state(user["id"])
     if m and st.get("menu_at") and store.now() - float(st["menu_at"]) < MENU_TTL_S:
@@ -121,14 +159,33 @@ async def send_video(kind: str, user: dict[str, Any], msg: InboundMessage, quiet
 
     title = explainers.KINDS.get(kind, {}).get("title", "that")
     reply = f"Sending a short video: {title}." if quiet else await _say(msg, f"Give me a sec - I'm making a short video: {title}…")
-    pending = background(_explainer(kind, 3 if kind == "chancellor_2027" else 1, user, msg))
+    pending = background(_explainer(kind, 3 if kind == "chancellor_2027" else (0 if kind.startswith("cash_") else 1), user, msg))
     if pending is not None:
         await pending
     return reply
 
 
+async def run_generic_option(n: int, user: dict[str, Any], msg: InboundMessage) -> str:
+    """The numbered menu for any client other than Helen Carter."""
+    from alfie.agent import orchestrator
+    from alfie.media import explainers
+
+    client = user["client"]
+    if n == 1:
+        return await send_video(explainers.kind_for_client(client, ""), user, msg)
+    intent = {2: "chase", 3: "deadlines", 4: "issues", 5: "financials"}.get(n)
+    if intent:
+        out = await orchestrator._generic_answer(user, msg, intent, "")
+        if out is not None:
+            return out
+    return await _say(msg, menu_text(user))
+
+
 async def run_option(n: int, user: dict[str, Any], msg: InboundMessage) -> str:
     from alfie.agent import orchestrator
+
+    if (user.get("client") or "carter") != "carter":
+        return await run_generic_option(n, user, msg)
 
     if n in (1, 3):
         kind = "october_payout" if n == 1 else "chancellor_2027"

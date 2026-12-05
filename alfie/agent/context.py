@@ -56,6 +56,11 @@ def pipeline(client: str) -> dict[str, Any]:
 
 
 def pipeline_summary(client: str) -> dict[str, Any]:
+    if client != "carter":  # the eight-stage pipeline is Helen's; other clients have their proved cash summary
+        from alfie.agent import orchestrator
+
+        pr = orchestrator.cached("overview", client).get("proofs") or {}
+        return {"clean": bool(pr.get("all_verified")), "proved": pr.get("verified", 0), "claims": pr.get("total", 0), "stages": []}
     p = pipeline(client)
     return {"clean": p["clean"], "proved": p["proved"], "claims": p["claims"],
             "stages": [{"stage": s["stage"], "ok": s["ok"], **({"proved": s["proved"], "claims": s["claims"]} if "claims" in s else {})}
@@ -113,7 +118,46 @@ def _engine(client: str) -> dict[str, Any]:
 # ----------------------------------------------------------------------------- digest
 
 
+def generic_digest(client: str) -> dict[str, Any]:
+    """The verified facts for a client other than Helen Carter: cash in and out, the firm's questions, HMRC's record."""
+    from alfie.agent import orchestrator
+    from alfie.engine import generic_engine as ge
+
+    o, ch, dl = orchestrator.cached("overview", client), orchestrator.cached("chase", client), orchestrator.cached("deadlines", client)
+    return {
+        "client": client, "who": f"{o['name']} - {o['business']}; accountant Fiona Keane at Keane & Keith", "period": o["period"],
+        "cash": {"money_in": fmt_p(o["in_p"]), "money_out": fmt_p(o["out_p"]), "net": fmt_p(o["net_p"]),
+                 "taken_out_by_owner": fmt_p(o.get("own_out_p", 0)),
+                 "months": [{"month": m["month"], "in": fmt_p(m["in_p"]), "out": fmt_p(m["out_p"]), "net": fmt_p(m["net_p"])} for m in o["months"]]},
+        "top_payers": [{"who": p["counterparty"], "amount": fmt_p(p["amount_p"]), "payments": p["count"]} for p in o["top_payers"]],
+        "top_payees": [{"who": p["counterparty"], "amount": fmt_p(p["amount_p"]), "payments": p["count"]} for p in o["top_payees"]],
+        "firm_questions": [{"n": i["n"], "question": i["question"].splitlines()[0], "status": i["status_now"],
+                            "reply": (i["mentions"][0]["excerpt"] if i["mentions"] else "")} for i in ch["items"]],
+        "obligations": [i["text"] for i in dl["open"]] + [i["text"] for i in dl["recent"]],
+        "cannot_tell": ["Tax owed: the tax calculation for this client is not wired yet (it is for Helen Carter); Fiona handles it.",
+                        "What each bank line was for beyond its description and counterparty."],
+        "certificate_ids": o.get("certificate_ids", []),
+    }
+
+
+def generic_digest_text(client: str) -> str:
+    d = generic_digest(client)
+    c = d["cash"]
+    out = [f"CLIENT: {d['who']}.",
+           f"CASH THROUGH THE BANK ({d['period']}): in {c['money_in']}; out {c['money_out']}; net {c['net']}; taken out by the owner {c['taken_out_by_owner']}.",
+           "BY MONTH: " + "; ".join(f"{m['month']} in {m['in']}, out {m['out']}, net {m['net']}" for m in c["months"]),
+           "BIGGEST SOURCES: " + "; ".join(f"{p['who']} {p['amount']} ({p['payments']} payments)" for p in d["top_payers"]),
+           "BIGGEST COSTS: " + "; ".join(f"{p['who']} {p['amount']} ({p['payments']} payments)" for p in d["top_payees"]),
+           "THE FIRM'S OPEN QUESTIONS:"]
+    out += [f"- {q['n']}. {q['question']} [{q['status']}]" + (f" reply: \"{q['reply'][:140]}\"" if q["reply"] else "") for q in d["firm_questions"]]
+    out.append("HMRC: " + "; ".join(d["obligations"]))
+    out.append("THE RECORDS CAN'T TELL: " + " ".join(d["cannot_tell"]))
+    return "\n".join(out)[:5400]
+
+
 def digest(client: str) -> dict[str, Any]:
+    if client != "carter":
+        return _memo("generic_digest", client, lambda: generic_digest(client))
     from alfie.engine import filing
 
     e = _engine(client)
@@ -149,6 +193,8 @@ def digest(client: str) -> dict[str, Any]:
 
 def digest_text(client: str) -> str:
     """The digest as plain text for the agent's prompt (about 4,500 characters)."""
+    if client != "carter":
+        return generic_digest_text(client)
     d = digest(client)
     p, t = d["position"], d["tax"]
     out = [
@@ -183,6 +229,10 @@ def digest_text(client: str) -> str:
 
 def client_certificate_ids(client: str) -> list[str]:
     """Ids of the verified certificates behind this client's digest."""
+    if client != "carter":
+        from alfie.agent import orchestrator
+
+        return sorted(set(orchestrator.cached("overview", client).get("certificate_ids", [])))
     e = _engine(client)
     ids: list[str] = []
     for cert in ((e["close"].get("proofs") or {}).get("certificates") or []):

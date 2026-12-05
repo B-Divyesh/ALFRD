@@ -29,3 +29,11 @@ def _email_guards_off_in_tests(monkeypatch):
     """The quota guards in .env (pause, cap) must not change test behaviour; tests set them when they test them."""
     monkeypatch.setenv("EMAIL_PAUSED", "0")
     monkeypatch.setenv("EMAIL_MAX_PER_DAY", "1000")
+
+
+@_pytest.fixture(autouse=True)
+def _strict_approvals_by_default_in_tests(monkeypatch):
+    """Most tests describe the review-first policy (ADVICE_REVIEW=1, APPROVALS=strict). The lighter default
+    policy has its own tests, which switch these off."""
+    monkeypatch.setenv("ADVICE_REVIEW", "1")
+    monkeypatch.setenv("APPROVALS", "strict")

@@ -5,12 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Alfie · Your chat</title>
   <link rel="stylesheet" href="styles.css">
+  <style>
+    .you-are{display:flex;align-items:center;gap:6px;margin-left:auto;margin-right:8px;font-size:12px;color:#5B6478;white-space:nowrap}
+    .you-are select{font:inherit;font-size:13px;font-weight:600;color:#0E1320;border:1px solid #D5DBEA;border-radius:999px;padding:5px 10px;background:#fff;max-width:150px}
+    .you-are select:focus-visible{outline:3px solid #9DB5F5;outline-offset:2px}
+  </style>
 </head>
 <body class="chat">
 <div class="chat-wrap" id="app">
   <header class="chat-head">
     <div class="av" aria-hidden="true">A</div>
     <div class="who"><b>Alfie</b><span>Your finance team, in a message.</span></div>
+    <label class="you-are" for="client-switch" title="Choose which Keane &amp; Keith client you are">You are
+      <select id="client-switch" aria-label="Which client you are"></select>
+    </label>
     <a class="btn ghost small" href="./" title="Back to the sign-up page">Home</a>
   </header>
 
@@ -289,6 +297,23 @@
     }
     clearTimeout(timer); refresh();
   });
+
+  // "You are: <client>" - switch between the firm's five clients
+  call("/api/me/clients").then((info) => {
+    const sel = $("client-switch");
+    (info.clients || []).forEach((c) => {
+      const o = document.createElement("option");
+      o.value = c.id; o.textContent = c.person; o.title = c.business + " - " + c.line;
+      if (c.id === info.current) o.selected = true;
+      sel.appendChild(o);
+    });
+    sel.addEventListener("change", async () => {
+      sel.disabled = true;
+      try { await call("/api/me/client", { method: "POST", body: { client: sel.value } }); } catch (_) { /* the thread will show the state */ }
+      sel.disabled = false;
+      if (typeof refresh === "function") refresh();
+    });
+  }).catch(() => { const l = document.querySelector(".you-are"); if (l) l.classList.add("hidden"); });
 
   call("/api/me").then((meInfo) => {
     if (meInfo && meInfo.chat_number) {

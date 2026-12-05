@@ -20,7 +20,7 @@ something could cost you money, Alfie phones. Nothing is sent or filed without a
 
 1. **Sign up** on the site's home page (`/app`) with just your name, or **text "hi"** to **+1 (628) 290-8766** on iMessage.
    Either way Alfie creates your demo account on Helen Carter's books and sends the demo steps.
-2. **Tap or reply with a number**: 1 for the October video, 2 for the tax answer (then approve it as the accountant),
+2. **Tap or reply with a number**: 1 for the October video, 2 for the tax answer,
    3 for the April 2027 changes, 5 to check the books, 8 to file the quarterly update, 9 for what is due.
 3. **Ask in your own words**: "show me my financials", "make me a PowerPoint", "send me a video about my tax bill".
 4. **Trigger urgent call** in the chat page's demo controls: Alfie phones about the costly problem it found; say yes or
@@ -38,14 +38,14 @@ sequenceDiagram
   A->>A: Reads statements, bank, mortgage printouts and last year's return
   A->>L: 12 calculations, stated as theorems
   L-->>A: 12 of 12 proved
-  A->>F: Phone call - a tenant's deposit is unprotected, up to £7,442.31 at risk
-  A->>F: Draft answer for Helen - reply YES to send
-  F-->>A: YES
   A->>H: Put aside £6,979.11 by 31 January - about £3,489.56 a month, with the working
+  A->>F: Phone call - a tenant's deposit is unprotected, up to £7,442.31 at risk. Send Helen the steps?
+  F-->>A: Yes
+  A->>H: Protect Marcus's deposit today - the steps, with a document
 ```
 
-Helen asked one question. Alfie answered it, and on the way it found two things she had not asked about and took them
-to her accountant first.
+Helen asked one question. Alfie answered it straight away, and on the way it found two things she had not asked about.
+The costly one went to her accountant as a phone call.
 
 ## What Alfie does
 
@@ -91,8 +91,12 @@ flowchart TD
 ```
 
 The policy is deterministic (`alfie/core/dispatch.py`). The default call threshold is £1,000 and each person can set
-their own. Advice for a client goes to the accountant first and reaches the client when she approves. Re-checking the
-books never sends the same alert twice.
+their own. Re-checking the books never sends the same alert twice.
+
+**When it asks, and when it just does.** Alfie asks for a yes only when something is costly or leaves the firm: the
+deposit alert, sending a filing, a message to a third party. Everything else it does and reports: answers built from
+proved figures, documents, videos, and internal treatments such as keeping a capital cost out of repairs. A practice
+that wants to approve advice first sets `ADVICE_REVIEW=1`; `APPROVALS=strict` makes every proposed action wait.
 
 ## How we know the numbers are right
 

@@ -200,6 +200,12 @@ async def publish(event: Event, user_ids: list[str] | None = None) -> list[dict[
             results.append(entry)
             continue
         text, links, buttons = _compose(ev, task_id)
+        if ev.data.get("action") and not ev.requires_confirmation:
+            # Nothing costly and nothing leaves the firm: Alfie does it and reports, it does not ask.
+            done = await run_action(ev.data["action"], {**ev.data, "_org_id": user.get("org_id", ""), "_user_id": user["id"]})
+            entry["action_result"] = done
+            text += f"\n\nI've dealt with it: {done}"
+            store.audit("agent", "auto_action", {"event": event_id, "action": ev.data["action"], "result": done})
         ch, addr = address_for(user)
         attachments: list[Any] = []
         if route == "call":

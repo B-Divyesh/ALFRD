@@ -160,4 +160,13 @@ def prewarm() -> None:
         except Exception as e:
             log.warning("video prewarm failed: %s", e)
     pool.shutdown(wait=False)
+    try:  # the other clients' summaries, questions and deadlines, so switching client is instant too
+        for other in sorted(orchestrator.SUPPORTED - {onboarding.DEMO_CLIENT}):
+            for route in ("overview", "chase", "deadlines"):
+                try:
+                    orchestrator.cached(route, other)
+                except Exception as e:
+                    log.warning("prewarm %s/%s skipped: %s", other, route, e)
+    except Exception as e:
+        log.warning("client prewarm skipped: %s", e)
     log.info("prewarm done in %.1fs", time.time() - t0)

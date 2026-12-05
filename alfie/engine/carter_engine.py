@@ -299,6 +299,14 @@ def advise_set_aside(today: date | None = None, certify: bool = True, include_th
 # ----------------------------------------------------------------------------- issues (Advise L3)
 
 
+def _strict() -> bool:
+    """APPROVALS=strict makes every proposed action wait for a yes. The default asks only when something is
+    costly or leaves the firm; internal treatments and notes to the firm's own client are done and reported."""
+    import os
+
+    return os.environ.get("APPROVALS", "minimal") == "strict"
+
+
 def _transcript(pack: Path) -> tuple[str, Evidence] | None:
     p = pack / "this-week/carter/transcripts/00000001-AUDIO-2026-12-03-19-12-00.txt"
     if not p.exists():
@@ -417,7 +425,8 @@ def find_issues(include_this_week: bool = True, certify: bool = True) -> list[Ev
                   f"and has put it under repairs. Building a new loft is an improvement, so this is capital: it can't be deducted from rent "
                   f"(it may count towards Capital Gains Tax later). Booked as a repair it would understate her tax by {fmt_p(under)}. "
                   f"I've kept it out of the figures."),
-            evidence=ev, requires_confirmation=True, proposed_action="Keep it out of her rental expenses and tell Helen why.",
+            evidence=ev, requires_confirmation=_strict(),
+            proposed_action="Keep it out of her rental expenses and tell Helen why." if _strict() else "",
             certificate_ids=proofs.ids(),
             data={"dedupe_key": "carter-capital-PLA-2611", "action": "send_client_message",
                   "client_message": ("Hi Helen, quick one on the £1,800 to Plumb Line Architects: because it's for the new loft conversion it's "
@@ -462,7 +471,8 @@ def find_issues(include_this_week: bool = True, certify: bool = True) -> list[Ev
             kind="chase", client="carter", audience="accountant", severity=Severity.NORMAL,
             title=f"No statement yet for Hollybush's {fmt_p(c.amount_p)} payout on {c.date:%d %b}",
             body="I can't split it into rent, fees and repairs until Hollybush sends the statement, so Q3 is incomplete.",
-            evidence=[c.evidence()], requires_confirmation=True, proposed_action="Ask Helen to chase Hollybush for the statement.",
+            evidence=[c.evidence()], requires_confirmation=_strict(),
+            proposed_action="Ask Helen to chase Hollybush for the statement." if _strict() else "",
             data={"dedupe_key": f"carter-missing-statement-{c.date.isoformat()}", "action": "send_client_message",
                   "client_message": f"Hi Helen, could you ask Hollybush for the statement behind their {fmt_p(c.amount_p)} payment on {c.date:%d %B}? Thanks!"},
         ))

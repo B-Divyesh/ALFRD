@@ -282,6 +282,9 @@ async def respond(user: dict[str, Any], msg: InboundMessage, stage: str = "early
         for rx, reply in SMALLTALK:
             if rx.search(text):
                 return await orchestrator._reply(user, msg, reply)
+    if client != "carter":
+        return None  # the topic answers below are about Helen's books; other clients use the generic handlers
+    if stage == "early":
 
         topic, score = topic_of(text)
         if CONFUSED.search(text):
@@ -325,6 +328,13 @@ async def respond(user: dict[str, Any], msg: InboundMessage, stage: str = "early
 def quick_context(user: dict[str, Any], text: str) -> str:
     """For a question nothing above recognises: the closest facts we already have, to send while the agent works."""
     client = user.get("client") or "carter"
+    if client != "carter":
+        from alfie.agent import orchestrator
+        from alfie.engine.pdftext import fmt_p
+
+        o = orchestrator.cached("overview", client)
+        return (f"For context: from September to November {fmt_p(o['in_p'])} came in and {fmt_p(o['out_p'])} went out of "
+                f"{o['business']}'s account.")
     topic, score = topic_of(text)
     if topic and score >= 2.5 and not COMPLEX.search(text or ""):  # only when we are sure it is the same subject
         body = answer_topic(topic, ask_type(text), client)

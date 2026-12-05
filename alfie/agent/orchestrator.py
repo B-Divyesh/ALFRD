@@ -31,7 +31,7 @@ from alfie.engine.pdftext import fmt_p
 
 log = logging.getLogger("alfie.agent")
 
-SUPPORTED = {"carter"}
+SUPPORTED = {"carter", "larkhall", "hughes", "marram-moth", "jordan-lee"}  # carter: deep tax logic; the rest: the generic engine
 
 INTENTS: list[tuple[str, re.Pattern]] = [
     ("deadlines", re.compile(r"\b(deadlines?|what('s| is) due|due dates?|obligations?|when (is|are) .* due)\b", re.I)),
@@ -41,11 +41,12 @@ INTENTS: list[tuple[str, re.Pattern]] = [
     ("document", re.compile(r"\b(spreadsheets?|excel|xlsx?|workbook|deck|powerpoint|pptx?|ppts|presentation|slides?|word|docx?|pdf|"
                             r"report|document)\b", re.I)),
     ("advise", re.compile(r"(put|set) aside|how much .*tax|tax bill|owe .*tax|31(st)? jan|payment on account|tax pot", re.I)),
+    ("issues", re.compile(r"anything (wrong|odd|off|unusual)|\b(issues?|problems?|risks?|anomal\w*|red flags?)\b|"
+                          r"\bcheck (my|the|our) (books|accounts|records|bank)\b|\blook (over|through) (my|the)\b", re.I)),
     ("financials", re.compile(r"\b(financials?|finances|summary|overview|how am i doing|my numbers|my figures|where do i stand|"
                               r"p ?& ?l|profit and loss|income and expenses|accounts)\b", re.I)),
     ("close", re.compile(r"\b(quarter|quarterly|mtd|update|close|books|figures|profit)\b", re.I)),
     ("chase", re.compile(r"\b(missing|chase|outstanding|need from me|what do you need|open items?)\b", re.I)),
-    ("issues", re.compile(r"\b(issues?|problems?|anything wrong|check|risks?|anomal\w*)\b", re.I)),
     ("help", re.compile(r"^\s*(help|\?|what can you do)\s*$", re.I)),
 ]
 
@@ -79,8 +80,20 @@ def cached(route: str, client: str = "carter", **kw) -> Any:
     hit = _cache.get(key)
     if hit and time.time() - hit[0] < 600:
         return hit[1]
-    fn = {"close": ce.close, "advise": ce.advise_set_aside, "chase": ce.chase, "issues": ce.find_issues}[route]
-    value = fn(**kw)
+    if client == "carter":
+        from alfie.engine import generic_engine as ge
+
+        fn = {"close": ce.close, "advise": ce.advise_set_aside, "chase": ce.chase, "issues": ce.find_issues,
+              "overview": lambda **k: ge.overview("carter"), "deadlines": lambda **k: ge.deadlines("carter")}[route]
+        value = fn(**kw)
+    else:
+        from alfie.engine import generic_engine as ge
+
+        if route == "advise":
+            raise LookupError(f"The full tax answer is wired for Helen Carter. For {ge.owner(client)[1]} I can show the money in and out, "
+                              "what the firm is still waiting on, and what's due.")
+        fn = {"close": ge.overview, "overview": ge.overview, "chase": ge.chase, "issues": ge.issues, "deadlines": ge.deadlines}[route]
+        value = fn(client)
     _cache[key] = (time.time(), value)
     return value
 
@@ -147,7 +160,13 @@ def close_doc_spec(c: dict[str, Any]) -> dict[str, Any]:
 def make_document(user: dict[str, Any], route: str, kind: str) -> dict[str, Any]:
     from alfie.docs import generate
 
-    data = cached(route, user.get("client") or "carter")
+    client = user.get("client") or "carter"
+    if client != "carter":  # any other client: the cash summary, whatever was asked for
+        from alfie.engine import generic_engine as ge
+
+        spec = ge.doc_spec(cached("overview", client))
+        return generate.create_and_store(user["org_id"], kind, generate.spec_from_dict(spec), client=client, folder="overview")
+    data = cached(route, client)
     spec = advice_doc_spec(data) if route == "advise" else close_doc_spec(data)
     return generate.create_and_store(user["org_id"], kind, generate.spec_from_dict(spec), client=user.get("client", ""), folder=route)
 
@@ -234,6 +253,10 @@ async def answer(user: dict[str, Any], msg: InboundMessage) -> str:
     store.audit(f"user:{user['id']}", "ask", {"intent": intent, "text": text[:500]})
     if client not in SUPPORTED and intent not in ("help", "open"):
         intent = "open"
+    if client != "carter" and client in SUPPORTED:
+        generic = await _generic_answer(user, msg, intent, text)
+        if generic is not None:
+            return generic
     try:
         if intent == "help":
             return await _reply(user, msg, HELP)
@@ -293,6 +316,71 @@ HELP = ("I watch your records and tell you what matters: I'll call if something 
         "'what do you still need from me?', 'make me a spreadsheet', or ask anything - Devin will work on it.")
 
 
+async def _generic_answer(user: dict[str, Any], msg: InboundMessage, intent: str, text: str) -> str | None:
+    """Any client other than Helen Carter: answers from the generic engine (bank lines, the firm's questions, HMRC's record).
+    Returns None for things the common paths handle (sharing, open questions)."""
+    from alfie.agent import demo
+    from alfie.engine import generic_engine as ge
+
+    client = user["client"]
+    person, business = ge.owner(client)
+    try:
+        if intent == "help":
+            return await _reply(user, msg, demo.menu_text(user))
+        if intent in ("financials", "close"):
+            d = await asyncio.to_thread(cached, "overview", client)
+            links = []
+            for kind, title in (("xlsx", "Workbook: month by month, with sources"), ("pptx", "Summary deck (PowerPoint)")):
+                try:
+                    doc = await asyncio.to_thread(make_document, user, "overview", kind)
+                    links.append(Link(title, doc["share_url"]))
+                except Exception as e:
+                    log.warning("generic %s failed: %s", kind, e)
+            return await _reply(user, msg, ge.summary_text(d) + "\nReply 1 for a short video of where the money went.", links)
+        if intent == "chase":
+            ch = await asyncio.to_thread(cached, "chase", client)
+            if not ch["items"]:
+                return await _reply(user, msg, "Nothing is waiting on you right now.")
+            rows = []
+            for i in ch["items"]:
+                first_line = i["question"].splitlines()[0]
+                note = i["status_now"] + (f": \"{i['mentions'][0]['excerpt'][:110]}\"" if i["mentions"] else "")
+                rows.append(f"{i['n']}. {first_line}\n   - {note}")
+            body = f"Here's what Keane & Keith asked {person.split()[0]}, and where each one stands:\n" + "\n".join(rows)
+            if ch["draft_message"]:
+                body += "\n\nStill needed:\n" + "\n".join(f"- {q['question'].splitlines()[0]}" for q in ch["still_open"])
+            return await _reply(user, msg, body)
+        if intent == "deadlines":
+            dl = await asyncio.to_thread(cached, "deadlines", client)
+            lines_ = [f"- {i['text']}" for i in dl["open"][:4]] + [f"- {i['text']}" for i in dl["recent"][:1]]
+            return await _reply(user, msg, f"Here's what's due for {business}, from HMRC's record:\n" + "\n".join(lines_))
+        if intent == "issues":
+            results = await scan_client(client)
+            new = [r for r in results if r.get("route") != "duplicate"]
+            evs = await asyncio.to_thread(cached, "issues", client)
+            if not evs:
+                return await _reply(user, msg, f"I checked {business}'s bank lines for the three months. Nothing odd stands out.")
+            listed = "\n".join(f"- {e.title.split(': ', 1)[-1]}" for e in evs[:5])
+            return await _reply(user, msg, f"I checked {business}'s bank lines. Worth a look:\n{listed}"
+                                           + (f"\n{len(new)} new item(s) sent to the accountant." if new else ""))
+        if intent == "video":
+            from alfie.media import explainers
+
+            return await demo.send_video(explainers.kind_for_client(client, text), user, msg)
+        if intent == "document":
+            doc = await asyncio.to_thread(make_document, user, "overview", _kind_from_text(text))
+            return await _reply(user, msg, f"Here's your {doc['name']}. It's saved in your shared folder.", [Link("Open it", doc["share_url"])])
+        if intent in ("advise", "file"):
+            what = "tax answer" if intent == "advise" else "quarterly filing"
+            return await _reply(user, msg,
+                                f"The full {what} is wired for one client so far, Helen Carter. For {business} I can show you where the money "
+                                "went (reply 1), what the firm still needs from you (2), what's due and when (3), and anything odd in the bank (4). "
+                                "Fiona handles the tax calculation for now.")
+    except LookupError as e:
+        return await _reply(user, msg, str(e))
+    return None
+
+
 def _urgent(msg: InboundMessage) -> bool:
     """True when the request was phoned in: calls are the urgent lane."""
     return (msg.raw or {}).get("priority") == "urgent"
@@ -311,8 +399,11 @@ async def _advise(user: dict[str, Any], msg: InboundMessage) -> str:
     p = a.get("proofs") or {}
     proof_line = f"{p.get('verified', 0)} of {p.get('total', 0)} calculations proved by the Lean kernel."
     body = f"{a['answer']}\n\nWhat I can't tell: " + "; ".join(a["cannot_tell"]) + f"\n\n{proof_line}"
-    accountant = _accountant_for(user) if user.get("role") == "client" and os.environ.get("ADVICE_REVIEW", "1") == "1" else None
-    issues = await scan_client(client)  # anything Fiona must see first (calls her if critical)
+    # Approval policy: an answer built only from proved figures goes straight to the person who asked.
+    # A practice that wants to approve advice first sets ADVICE_REVIEW=1.
+    review_first = os.environ.get("ADVICE_REVIEW", "0") == "1"
+    accountant = _accountant_for(user) if user.get("role") == "client" and review_first else None
+    issues = await scan_client(client)  # anything Fiona must see (calls her if critical)
     if accountant:
         # Phoned in, and the accountant is someone else on another phone: ring them so a yes sends it now.
         ring = _urgent(msg) and bool(accountant.get("phone")) and accountant.get("phone") != user.get("phone")
@@ -329,7 +420,16 @@ async def _advise(user: dict[str, Any], msg: InboundMessage) -> str:
         await dispatch.publish(ev, [accountant["id"]])
         return await _reply(user, msg, f"Good question, {user['name'].split()[0]}. I've worked it out from your statements and Fiona is checking it now - "
                                        f"you'll get the answer here as soon as she approves it.")
-    return await _reply(user, msg, body + f"\n{a['review']}", links)
+    reply = await _reply(user, msg, body, links)
+    reviewer = _accountant_for(user) if user.get("role") == "client" else None
+    if reviewer and dispatch.address_for(reviewer) != dispatch.address_for(user) and reviewer.get("preferred_channel") != "web":
+        # The accountant is a different person somewhere else: keep them in the loop, no approval needed.
+        from alfie.channels import base as channels
+
+        ch, addr = dispatch.address_for(reviewer)
+        await channels.send(ch, addr, f"For your information: {user['name']} asked how much to put aside for tax, and I answered:\n\n{a['answer']}\n\n"
+                                      "Nothing for you to do. Reply here if you want me to correct it.", links=links)
+    return reply
 
 
 async def _financials(user: dict[str, Any], msg: InboundMessage) -> str:

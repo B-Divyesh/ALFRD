@@ -239,7 +239,7 @@ def test_credit_guard_budget_and_allowlist(wa, monkeypatch):
     monkeypatch.setenv("ALFIE_GUARD_WITH_MOCK", "1")
     monkeypatch.setenv("TWILIO_MAX_SENDS_PER_HOUR", "2")
     r = [run(base.send("whatsapp", PHONE, f"m{i}")) for i in range(3)]
-    assert not r[0].dry_run and not r[1].dry_run and r[2].dry_run and r[2].error == "budget"
+    assert not r[0].dry_run and not r[1].dry_run and r[2].dry_run and r[2].error == "hourly limit reached"
     monkeypatch.setenv("TWILIO_MAX_SENDS_PER_HOUR", "40")
     monkeypatch.setenv("LIVE_ALLOWLIST", PHONE)
     assert run(base.send("whatsapp", "+447000000001", "x")).error == "not in LIVE_ALLOWLIST"
