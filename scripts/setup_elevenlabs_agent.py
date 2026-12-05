@@ -105,7 +105,7 @@ def tool_configs() -> list[dict]:
 
 def agent_body(tool_ids: list[str], post_call_webhook_id: str = "") -> dict:
     s = config.settings
-    tts: dict = {"model_id": "eleven_flash_v2_5"}
+    tts: dict = {"model_id": "eleven_flash_v2"}
     if s.elevenlabs_voice_id:
         tts["voice_id"] = s.elevenlabs_voice_id
     platform: dict = {
