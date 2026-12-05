@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proven · Event</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./"><b>Proven</b><span>event</span></a>
+  <nav><a href="dashboard.html">← Dashboard</a></nav>
+</header>
+
+<main class="narrow">
+  <div id="tokenbar" style="margin-bottom:12px"></div>
+  <div id="err" class="banner err hidden" role="alert"></div>
+  <div id="ok" class="banner ok hidden" role="status"></div>
+
+  <article id="ev" class="hidden">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <span id="sev"></span><span id="lean"></span><span class="status" id="status"></span>
+    </div>
+    <h1 id="title"></h1>
+    <p class="muted small" id="meta"></p>
+
+    <section class="card" id="risk-card">
+      <h2>Money at risk</h2>
+      <div class="money risk" style="font-size:26px" id="exposure"></div>
+    </section>
+
+    <section class="card">
+      <h2>What happened</h2>
+      <div id="body" style="white-space:pre-wrap"></div>
+      <p id="action" class="hidden"><b>If you say yes:</b> <span></span></p>
+      <div id="decide" class="actions hidden">
+        <button id="approve">Approve</button>
+        <button id="decline" class="danger">Decline</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Evidence</h2>
+      <table class="ev" id="evidence">
+        <thead><tr><th scope="col">Source file</th><th scope="col">Where</th><th scope="col">What it says</th><th scope="col">Amount</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="empty hidden" id="noevidence">No source records attached.</p>
+    </section>
+
+    <section class="card">
+      <h2>Proofs</h2>
+      <p class="small muted" style="margin-top:-6px">Each figure above was recomputed and checked by the Lean proof checker. Open one to read the exact claim it proved.</p>
+      <ul class="list" id="certs"></ul>
+      <p class="empty hidden" id="nocerts">No Lean certificates on this event.</p>
+    </section>
+
+    <section class="card hidden" id="links-card">
+      <h2>Links</h2>
+      <ul class="list" id="links"></ul>
+    </section>
+  </article>
+</main>
+
+<script src="app.js"></script>
+<script>
+(function () {
+  const P = window.Proven;
+  const $ = (id) => document.getElementById(id);
+  const id = P.param("id");
+  let pendingTask = null;
+
+  P.tokenBar($("tokenbar"), load);
+
+  function err(msg) { $("err").textContent = msg; $("err").classList.toggle("hidden", !msg); }
+
+  async function certRow(cid) {
+    const href = `/api/certificates/${encodeURIComponent(cid)}?token=${encodeURIComponent(P.getToken())}`;
+    let badge = `<span class="lean">Verified by Lean</span>`;
+    let detail = "";
+    try {
+      const c = await P.api(`/api/certificates/${encodeURIComponent(cid)}`, { optional: true });
+      if (c) {
+        const ok = c.verified === true || c.verified === 1;
+        badge = `<span class="lean ${ok ? "" : "fail"}">${ok ? "Proved" : "Not proved"}</span>`;
+        detail = `<div class="small muted">${P.esc(c.claim || c.kind || "")}</div>`;
+      }
+    } catch (_) {}
+    return `<li>${badge} <a href="${href}" target="_blank" rel="noopener">${P.esc(cid)}</a>${detail}</li>`;
+  }
+
+  async function load() {
+    if (!id) { err("No event id in the link."); return; }
+    if (!P.getToken()) { err("Paste the API token to see this event."); return; }
+    try {
+      const ev = await P.api(`/api/events/${encodeURIComponent(id)}`);
+      err("");
+      const p = ev.payload || {};
+      $("ev").classList.remove("hidden");
+      $("sev").innerHTML = P.sevChip(ev.severity);
+      $("status").textContent = ev.status;
+      $("title").textContent = ev.title;
+      document.title = "Proven · " + ev.title;
+      $("meta").textContent = [ev.kind, ev.client, p.audience ? "for the " + p.audience : "", P.when(ev.created)].filter(Boolean).join(" · ");
+      const exp = Number(ev.exposure_p || 0);
+      $("risk-card").classList.toggle("hidden", !exp);
+      $("exposure").textContent = P.money(exp);
+      $("body").textContent = ev.body || p.body || "";
+      if (p.proposed_action) {
+        $("action").classList.remove("hidden");
+        $("action").querySelector("span").textContent = p.proposed_action;
+      }
+      pendingTask = (ev.tasks || []).find((t) => t.status === "awaiting_confirmation") || null;
+      $("decide").classList.toggle("hidden", !pendingTask);
+
+      const evidence = Array.isArray(p.evidence) ? p.evidence : [];
+      $("noevidence").classList.toggle("hidden", evidence.length > 0);
+      $("evidence").classList.toggle("hidden", !evidence.length);
+      $("evidence").querySelector("tbody").innerHTML = evidence.map((x) => `<tr>
+        <td><code>${P.esc(x.file)}</code></td><td>${P.esc(x.locator)}</td>
+        <td>${P.esc(x.excerpt || "")}</td><td class="money">${x.amount_p == null ? "" : P.money(x.amount_p)}</td></tr>`).join("");
+
+      const ids = P.certIds(ev);
+      $("lean").innerHTML = P.leanBadge(ids);
+      $("nocerts").classList.toggle("hidden", ids.length > 0);
+      $("certs").innerHTML = (await Promise.all(ids.map(certRow))).join("");
+
+      const links = Array.isArray(p.links) ? p.links : [];
+      $("links-card").classList.toggle("hidden", !links.length);
+      $("links").innerHTML = links.map((l) => `<li><a href="${P.esc(l.url)}" target="_blank" rel="noopener">${P.esc(l.title || l.url)}</a></li>`).join("");
+    } catch (e) {
+      err(e.status === 404 ? "This event doesn't exist." : e.status === 401 ? "That API token was rejected." : "Couldn't load: " + e.message);
+    }
+  }
+
+  async function decide(approved) {
+    if (!pendingTask) return;
+    $("approve").disabled = $("decline").disabled = true;
+    try {
+      const out = await P.api(`/api/tasks/${encodeURIComponent(pendingTask.id)}/decide`, { method: "POST", body: { approved } });
+      $("ok").textContent = out.reply;
+      $("ok").classList.remove("hidden");
+      await load();
+    } catch (e) { err("Couldn't record the decision: " + e.message); }
+    finally { $("approve").disabled = $("decline").disabled = false; }
+  }
+  $("approve").addEventListener("click", () => decide(true));
+  $("decline").addEventListener("click", () => decide(false));
+
+  load();
+})();
+</script>
+</body>
+</html>

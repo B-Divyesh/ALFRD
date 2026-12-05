@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proven · Connect your world</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./"><b>Proven</b><span>an agent in the middle whose numbers come with proofs</span></a>
+  <nav><a href="./">Connect</a><a href="dashboard.html">Dashboard</a></nav>
+</header>
+
+<main class="narrow">
+  <h1>Connect your world</h1>
+  <p class="lede">Link the places you already talk. Proven watches your books, answers your questions in chat,
+    sends documents to your team, and only phones you when something could really cost you.</p>
+
+  <div id="err" class="banner err hidden" role="alert"></div>
+
+  <form id="connect" novalidate>
+    <section class="card" aria-labelledby="who">
+      <h2 id="who">1. Who you are</h2>
+      <div class="grid2">
+        <div class="field">
+          <label for="org_name">Practice or business</label>
+          <input id="org_name" type="text" required value="Keane & Keith" autocomplete="organization">
+        </div>
+        <div class="field">
+          <label for="name">Your name</label>
+          <input id="name" type="text" required placeholder="Helen Carter" autocomplete="name">
+        </div>
+      </div>
+      <div class="field">
+        <span id="role-l" class="small" style="font-weight:600">I am</span>
+        <div class="choice" role="radiogroup" aria-labelledby="role-l">
+          <label><input type="radio" name="role" value="client" checked> A client of the practice</label>
+          <label><input type="radio" name="role" value="accountant"> The accountant (sees every client)</label>
+        </div>
+      </div>
+      <div class="field" id="client-field">
+        <label for="client">Whose books</label>
+        <select id="client">
+          <option value="carter">Helen Carter · landlord, three flats in Walthamstow</option>
+          <option value="hughes">Hughes Build &amp; Renovate · builder, CIS and reverse charge</option>
+          <option value="larkhall">Larkhall Coffee Roasters · Stripe payouts, mixed VAT</option>
+          <option value="marram-moth">Marram &amp; Moth · Shopify and Etsy, import VAT</option>
+          <option value="jordan-lee">Jordan Lee · freelance designer, dollars and one account</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="where">
+      <h2 id="where">2. Where to reach you</h2>
+      <p class="muted small" style="margin-top:-6px">Pick the chat you'd rather use day to day. You can link more than one.</p>
+      <div class="grid2">
+        <div class="connector">
+          <h3>Telegram <span class="pref"><input type="radio" name="pref" value="telegram" checked aria-label="Prefer Telegram"> preferred</span></h3>
+          <p class="small muted" style="margin:0">After you connect we'll give you a one-tap link. Tap it, press Start, and this chat is linked.</p>
+        </div>
+        <div class="connector">
+          <h3>WhatsApp <span class="pref"><input type="radio" name="pref" value="whatsapp" aria-label="Prefer WhatsApp"> preferred</span></h3>
+          <label for="whatsapp" class="small">WhatsApp number</label>
+          <input id="whatsapp" type="tel" placeholder="+44 7700 900318" autocomplete="tel">
+        </div>
+        <div class="connector">
+          <h3>iMessage <span class="pref"><input type="radio" name="pref" value="imessage" aria-label="Prefer iMessage"> preferred</span></h3>
+          <label for="imessage" class="small">iPhone number or Apple ID email</label>
+          <input id="imessage" type="text" placeholder="+44 7700 900318">
+        </div>
+        <div class="connector">
+          <h3>Phone for urgent calls</h3>
+          <label for="phone" class="small">Mobile number</label>
+          <input id="phone" type="tel" placeholder="+44 7700 900318" autocomplete="tel">
+          <div class="hint">Only used when something crosses your call threshold.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="how">
+      <h2 id="how">3. How loudly to tell you</h2>
+      <div class="threshold field">
+        <label for="threshold" style="margin:0;font-weight:500">Call me if something could cost more than £</label>
+        <input id="threshold" type="number" min="0" step="50" value="1000" inputmode="numeric">
+      </div>
+      <ul class="rules">
+        <li><span class="chip sev-critical">Call</span><span>Money or legal exposure above your threshold. Your phone rings, the agent explains it, reads the amount back and asks for one decision. A message with the evidence follows.</span></li>
+        <li><span class="chip sev-normal">Message</span><span>Something to read or answer: an answer to your question, a missing document, a rule that changed. One clear message with a link to the evidence.</span></li>
+        <li><span class="chip sev-low">Just do it</span><span>Housekeeping that changes nothing outside the agent: drafting a document, refreshing a figure, research. Done quietly and logged in your dashboard.</span></li>
+      </ul>
+      <p class="small muted" style="margin:10px 0 0">Anything that would send something to someone else, file with HMRC or move money always waits for your YES.</p>
+    </section>
+
+    <button type="submit" id="submit">Connect</button>
+  </form>
+
+  <section id="done" class="card hidden" aria-live="polite">
+    <h2>You're connected</h2>
+    <p class="muted" style="margin-top:-4px">Your connect code</p>
+    <div class="code-big" id="code"></div>
+    <p id="tg"></p>
+    <ol class="small">
+      <li>Link Telegram with the button above, or message the WhatsApp or iMessage number you'll receive from the operator.</li>
+      <li>Ask anything, for example <em>"How much should I put aside for tax this year?"</em></li>
+      <li>Watch everything the agent does, with its evidence and proofs, on the dashboard.</li>
+    </ol>
+    <a class="btn" id="dash" href="dashboard.html">Open the dashboard</a>
+  </section>
+</main>
+
+<script src="app.js"></script>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const form = $("connect");
+  const role = () => form.querySelector("input[name=role]:checked").value;
+  form.querySelectorAll("input[name=role]").forEach((r) => r.addEventListener("change", () => {
+    $("client-field").classList.toggle("hidden", role() === "accountant");
+  }));
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("err").classList.add("hidden");
+    const body = {
+      org_name: $("org_name").value.trim(),
+      name: $("name").value.trim(),
+      role: role(),
+      client: role() === "accountant" ? "" : $("client").value,
+      phone: $("phone").value.trim(),
+      whatsapp: $("whatsapp").value.trim(),
+      imessage: $("imessage").value.trim(),
+      preferred_channel: form.querySelector("input[name=pref]:checked").value,
+      call_threshold_gbp: $("threshold").value === "" ? null : Number($("threshold").value),
+    };
+    if (!body.org_name || !body.name) {
+      $("err").textContent = "Please add your practice and your name.";
+      $("err").classList.remove("hidden");
+      return;
+    }
+    $("submit").disabled = true;
+    try {
+      const out = await Proven.api("/api/connect", { method: "POST", body });
+      Proven.setUser(out.user_id);
+      $("code").textContent = out.connect_code;
+      const link = out.telegram_link || "";
+      $("tg").innerHTML = link.startsWith("http")
+        ? `<a class="btn secondary" href="${Proven.esc(link)}" target="_blank" rel="noopener">Link Telegram</a>`
+        : `<span class="muted">${Proven.esc(link)}</span>`;
+      $("dash").href = "dashboard.html?user=" + encodeURIComponent(out.user_id);
+      form.classList.add("hidden");
+      $("done").classList.remove("hidden");
+      $("done").scrollIntoView({ behavior: "smooth" });
+    } catch (err) {
+      $("err").textContent = "Couldn't connect: " + err.message;
+      $("err").classList.remove("hidden");
+    } finally {
+      $("submit").disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proven · Dashboard</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./"><b>Proven</b><span>dashboard</span></a>
+  <div id="tokenbar"></div>
+</header>
+
+<main>
+  <div class="tokenbar" style="margin-bottom:14px">
+    <label for="user" class="small muted" style="margin:0">Viewing</label>
+    <select id="user" style="width:auto;min-width:260px"><option value="">Everyone</option></select>
+    <span class="small muted" id="updated" aria-live="polite"></span>
+  </div>
+  <div id="err" class="banner err hidden" role="alert"></div>
+
+  <div class="layout">
+    <section class="card" aria-labelledby="tl">
+      <h2 id="tl">What the agent noticed</h2>
+      <ul class="timeline" id="events"><li class="empty">Loading…</li></ul>
+    </section>
+
+    <div>
+      <section class="card" aria-labelledby="dec">
+        <h2 id="dec">Needs your decision</h2>
+        <ul class="list" id="tasks"><li class="empty">Nothing waiting.</li></ul>
+      </section>
+
+      <section class="card" aria-labelledby="askh">
+        <h2 id="askh">Ask</h2>
+        <form id="ask">
+          <label for="q" class="hidden">Question</label>
+          <textarea id="q" placeholder="How much should I put aside for tax this year?"></textarea>
+          <div class="actions"><button type="submit" id="askbtn">Ask</button></div>
+        </form>
+        <div id="reply" class="reply hidden" aria-live="polite"></div>
+      </section>
+
+      <section class="card" aria-labelledby="docs">
+        <h2 id="docs">Documents</h2>
+        <ul class="list" id="files"><li class="empty">No documents yet.</li></ul>
+      </section>
+
+      <section class="card" aria-labelledby="proofs">
+        <h2 id="proofs">Proofs</h2>
+        <ul class="list" id="certs"><li class="empty">No proofs yet.</li></ul>
+      </section>
+
+      <section class="card" aria-labelledby="sent">
+        <h2 id="sent">Sent</h2>
+        <ul class="list" id="outbox"><li class="empty">Nothing sent yet.</li></ul>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script src="app.js"></script>
+<script>
+(function () {
+  const P = window.Proven;
+  const $ = (id) => document.getElementById(id);
+  let users = [];
+  const tokenQ = () => "token=" + encodeURIComponent(P.getToken());
+
+  P.tokenBar($("tokenbar"), refresh);
+  const fromUrl = P.param("user");
+  if (fromUrl) P.setUser(fromUrl);
+
+  function currentUser() { return $("user").value; }
+  function userObj() { return users.find((u) => u.id === currentUser()); }
+
+  function showErr(msg) {
+    $("err").textContent = msg;
+    $("err").classList.toggle("hidden", !msg);
+  }
+
+  async function loadUsers() {
+    users = (await P.api("/api/users")) || [];
+    const sel = $("user");
+    const keep = sel.value || P.getUser();
+    sel.innerHTML = '<option value="">Everyone</option>' + users.map((u) =>
+      `<option value="${P.esc(u.id)}">${P.esc(u.name)} · ${P.esc(u.role)}${u.client ? " · " + P.esc(u.client) : ""}</option>`).join("");
+    if (keep && users.some((u) => u.id === keep)) sel.value = keep;
+  }
+
+  function renderEvents(evs) {
+    const el = $("events");
+    if (!evs.length) { el.innerHTML = '<li class="empty">Nothing yet. Ask a question or wait for the next check.</li>'; return; }
+    el.innerHTML = evs.map((e) => {
+      const exp = Number(e.exposure_p || 0);
+      return `<li><a class="row" href="event.html?id=${encodeURIComponent(e.id)}">
+        <span>${P.sevChip(e.severity)}</span>
+        <span><span class="title">${P.esc(e.title)}</span>
+          <span class="meta"><span>${P.esc(e.kind)}</span>${e.client ? `<span>${P.esc(e.client)}</span>` : ""}
+          <span class="status">${P.esc(e.status)}</span>${P.leanBadge(P.certIds(e))}</span></span>
+        <span style="text-align:right">${exp ? `<span class="money risk">${P.money(exp)}</span><br>` : ""}<span class="small muted">${P.when(e.created)}</span></span>
+      </a></li>`;
+    }).join("");
+  }
+
+  function renderTasks(tasks) {
+    const el = $("tasks");
+    const open = tasks.filter((t) => t.status === "awaiting_confirmation");
+    if (!open.length) { el.innerHTML = '<li class="empty">Nothing waiting.</li>'; return; }
+    el.innerHTML = open.map((t) => `<li>
+      <div><b>${P.esc(t.request || t.kind || "Confirm this action")}</b></div>
+      <div class="small muted">Code ${P.esc(t.code || "")} · <a href="event.html?id=${encodeURIComponent(t.event_id)}">see the evidence</a></div>
+      <div class="actions">
+        <button class="small" data-task="${P.esc(t.id)}" data-ok="1">Approve</button>
+        <button class="small danger" data-task="${P.esc(t.id)}" data-ok="0">Decline</button>
+      </div></li>`).join("");
+  }
+
+  $("tasks").addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-task]");
+    if (!b) return;
+    b.disabled = true;
+    try {
+      const out = await P.api(`/api/tasks/${encodeURIComponent(b.dataset.task)}/decide`, { method: "POST", body: { approved: b.dataset.ok === "1" } });
+      $("reply").textContent = out.reply;
+      $("reply").classList.remove("hidden");
+      refresh();
+    } catch (err) { showErr("Couldn't record the decision: " + err.message); b.disabled = false; }
+  });
+
+  function renderFiles(files) {
+    const el = $("files");
+    if (!files.length) { el.innerHTML = '<li class="empty">No documents yet.</li>'; return; }
+    el.innerHTML = files.slice(0, 12).map((f) => `<li>
+      <div><a href="/api/files/${encodeURIComponent(f.id)}/download?${tokenQ()}">${P.esc(f.name)}</a></div>
+      <div class="small muted">${P.esc(f.client || "")} ${f.folder ? "· " + P.esc(f.folder) : ""} · ${Math.max(1, Math.round((f.size || 0) / 1024))} KB · ${P.when(f.created)}</div>
+      <div class="actions"><button class="small secondary" data-share="${P.esc(f.id)}">Share link</button>
+      <button class="small secondary" data-org="${P.esc(f.id)}">Send to my team</button></div>
+      <div class="small" data-out="${P.esc(f.id)}"></div></li>`).join("");
+  }
+
+  $("files").addEventListener("click", async (e) => {
+    const s = e.target.closest("button[data-share]");
+    const o = e.target.closest("button[data-org]");
+    const id = (s && s.dataset.share) || (o && o.dataset.org);
+    if (!id) return;
+    const out = $("files").querySelector(`[data-out="${CSS.escape(id)}"]`);
+    try {
+      if (s) {
+        const r = await P.api(`/api/files/${encodeURIComponent(id)}/share`, { method: "POST", body: { hours: 168 } });
+        out.innerHTML = `<a href="${P.esc(r.share_url)}" target="_blank" rel="noopener">${P.esc(r.share_url)}</a> (7 days)`;
+        try { await navigator.clipboard.writeText(r.share_url); out.innerHTML += " · copied"; } catch (_) {}
+      } else {
+        const r = await P.api(`/api/files/${encodeURIComponent(id)}/share-with-org`, { method: "POST", body: { note: "" } });
+        out.textContent = `Sent to ${r.sent_to.length} people in your organisation.`;
+      }
+    } catch (err) { out.textContent = "Failed: " + err.message; }
+  });
+
+  function renderCerts(data) {
+    const el = $("certs");
+    const certs = P.list(data);
+    if (!certs.length) { el.innerHTML = '<li class="empty">No proofs yet.</li>'; return; }
+    el.innerHTML = certs.slice(0, 10).map((c) => {
+      const ok = c.verified === true || c.verified === 1;
+      return `<li><span class="lean ${ok ? "" : "fail"}">${ok ? "Proved" : "Not proved"}</span>
+        <a href="/api/certificates/${encodeURIComponent(c.id)}?${tokenQ()}" target="_blank" rel="noopener">${P.esc(c.id)}</a>
+        <div class="small muted">${P.esc(c.kind || "")} ${P.esc((c.claim || "").slice(0, 140))}</div></li>`;
+    }).join("");
+  }
+
+  function renderOutbox(data) {
+    const el = $("outbox");
+    let rows = P.list(data);
+    const u = userObj();
+    if (u) {
+      const addrs = [u.telegram_chat_id, u.whatsapp, u.imessage, u.phone, u.id].filter(Boolean).map((a) => String(a).replace("whatsapp:", ""));
+      rows = rows.filter((r) => addrs.includes(String(r.to_addr || r.to || "").replace("whatsapp:", "")));
+    }
+    if (!rows.length) { el.innerHTML = '<li class="empty">Nothing sent yet.</li>'; return; }
+    el.innerHTML = rows.slice(0, 10).map((r) => `<li>
+      <div class="small"><b>${P.esc(r.channel)}</b> → ${P.esc(r.to_addr || r.to || "")} ${r.dry_run ? '<span class="dry">dry run</span>' : ""}
+      ${r.ok === 0 || r.ok === false ? '<span class="chip sev-critical">failed</span>' : ""} <span class="muted">${P.when(r.created)}</span></div>
+      <div class="small" style="white-space:pre-wrap">${P.esc(String(r.body || "").slice(0, 280))}</div></li>`).join("");
+  }
+
+  async function refresh() {
+    if (!P.getToken()) { showErr("Paste the API token (top right) to load the dashboard."); return; }
+    try {
+      if (!users.length) await loadUsers();
+      const uid = currentUser();
+      const q = uid ? `?user_id=${encodeURIComponent(uid)}` : "";
+      const u = userObj();
+      const [evs, tasks, files, certs, outbox] = await Promise.all([
+        P.api(`/api/events${q}${q ? "&" : "?"}limit=100`),
+        P.api(`/api/tasks${q}`),
+        P.api(`/api/files${u ? "?org_id=" + encodeURIComponent(u.org_id) : ""}`, { optional: true }),
+        P.api("/api/certificates", { optional: true }).catch(() => null),
+        P.api("/api/outbox", { optional: true }).catch(() => null),
+      ]);
+      showErr("");
+      renderEvents(evs || []);
+      renderTasks(tasks || []);
+      renderFiles(P.list(files));
+      renderCerts(certs);
+      renderOutbox(outbox);
+      $("updated").textContent = "updated " + new Date().toLocaleTimeString("en-GB");
+    } catch (err) {
+      showErr(err.status === 401 ? "That API token was rejected. Paste the right one (top right)." : "Couldn't load: " + err.message);
+    }
+  }
+
+  $("user").addEventListener("change", () => { P.setUser(currentUser()); refresh(); });
+
+  $("ask").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = $("q").value.trim();
+    const uid = currentUser() || P.getUser();
+    if (!text) return;
+    if (!uid) { showErr("Choose who is asking first (Viewing)."); return; }
+    $("askbtn").disabled = true;
+    $("reply").textContent = "Thinking…";
+    $("reply").classList.remove("hidden");
+    try {
+      const out = await P.api("/api/ask", { method: "POST", body: { user_id: uid, text } });
+      $("reply").textContent = out.reply || "(no reply)";
+      refresh();
+    } catch (err) { $("reply").textContent = "Failed: " + err.message; }
+    finally { $("askbtn").disabled = false; }
+  });
+
+  refresh();
+  setInterval(refresh, 5000);
+})();
+</script>
+</body>
+</html>
