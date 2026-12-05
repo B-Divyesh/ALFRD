@@ -202,10 +202,13 @@
       // WhatsApp outbound is template-only on the Twilio trial, so a failed row there is
       // expected state, not an error. Voice scripts are shown in full, never clipped.
       const failed = r.ok === 0 || r.ok === false;
+      const err = String(r.error || "");
       const chip = failed
-        ? (r.channel === "whatsapp"
-            ? '<span class="chip">inbound only (trial)</span>'
-            : '<span class="chip sev-critical">failed</span>')
+        ? (err.startsWith("blocked")
+            ? '<span class="chip">blocked (allowlist)</span>'
+            : r.channel === "whatsapp"
+              ? '<span class="chip">inbound only (trial)</span>'
+              : '<span class="chip sev-critical">failed</span>')
         : "";
       const body = String(r.body || "");
       const shown = r.channel === "voice" ? body : body.slice(0, 280);
