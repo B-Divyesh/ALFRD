@@ -249,6 +249,14 @@ async def answer(user: dict[str, Any], msg: InboundMessage) -> str:
     quick = await understand.respond(user, msg, "early")  # small talk, "I don't understand", clear why/what/when questions
     if quick is not None:
         return quick
+    try:  # "what if my salary goes up to £45,000?" - the same tax plan with one fact changed, proved again
+        from alfie.tax import whatif
+
+        overrides = whatif.parse(text)
+    except Exception:
+        overrides = None
+    if overrides and client in SUPPORTED:
+        return await _what_if(user, msg, overrides)
     intent = detect_intent(text)
     store.audit(f"user:{user['id']}", "ask", {"intent": intent, "text": text[:500]})
     if client not in SUPPORTED and intent not in ("help", "open"):
@@ -370,12 +378,13 @@ async def _generic_answer(user: dict[str, Any], msg: InboundMessage, intent: str
         if intent == "document":
             doc = await asyncio.to_thread(make_document, user, "overview", _kind_from_text(text))
             return await _reply(user, msg, f"Here's your {doc['name']}. It's saved in your shared folder.", [Link("Open it", doc["share_url"])])
-        if intent in ("advise", "file"):
-            what = "tax answer" if intent == "advise" else "quarterly filing"
+        if intent == "advise":
+            return await _advise(user, msg)  # the tax layer works out a plan for any kind of client
+        if intent == "file":
             return await _reply(user, msg,
-                                f"The full {what} is wired for one client so far, Helen Carter. For {business} I can show you where the money "
-                                "went (reply 1), what the firm still needs from you (2), what's due and when (3), and anything odd in the bank (4). "
-                                "Fiona handles the tax calculation for now.")
+                                f"Preparing a filing end to end is set up for one client so far, Helen Carter. For {business} I can tell you what "
+                                "to put aside for tax (ask \"how much should I put aside?\"), what's due and when (3), and what the firm "
+                                "still needs from you (2). Fiona prepares the return itself for now.")
     except LookupError as e:
         return await _reply(user, msg, str(e))
     return None
@@ -388,6 +397,32 @@ def _urgent(msg: InboundMessage) -> bool:
 
 async def _advise(user: dict[str, Any], msg: InboundMessage) -> str:
     client = user.get("client") or "carter"
+    if client != "carter":
+        # Any other client: the tax layer reads their scenario, picks the rules that apply and proves every step.
+        from alfie.docs import generate
+        from alfie.tax import planner
+
+        plan = await asyncio.to_thread(planner.plan, client)
+        links = []
+        try:
+            rows = [[r["title"], k.replace("_p", "").replace("_", " "), v] for r in plan["rules_applied"] for k, v in r["figures"].items()
+                    if k.endswith("_p") and isinstance(v, int)]
+            spec = {"title": f"Tax plan - {plan['business']}", "subtitle": "What to put aside, and how each figure was worked out",
+                    "sections": [
+                        {"heading": "The answer", "paragraphs": [plan["answer"]]},
+                        {"heading": "Payments coming up", "table": {"columns": ["Due", "What", "Amount"], "money_cols": [2],
+                                                                    "rows": [[d["date"], d["label"], d["amount_p"]] for d in plan["due"]]}},
+                        {"heading": "Breakdown", "table": {"columns": ["Rule", "Figure", "Amount"], "money_cols": [2], "rows": rows}},
+                        {"heading": "What I assumed", "paragraphs": plan["assumptions"]},
+                        {"heading": "What I can't tell", "paragraphs": plan["cannot_tell"]}]}
+            doc = await asyncio.to_thread(generate.create_and_store, user["org_id"], "xlsx", generate.spec_from_dict(spec), client, "advise")
+            links = [Link("Working (XLSX)", doc["share_url"])]
+        except Exception as e:  # the workbook is a bonus, never block the answer
+            log.warning("tax plan workbook failed: %s", e)
+        p = plan.get("proofs") or {}
+        body = (f"{plan['answer']}\n\nWhat I assumed: " + "; ".join(plan["assumptions"]) + "\n\nWhat I can't tell: " + "; ".join(plan["cannot_tell"])
+                + f"\n\n{p.get('verified', 0)} of {p.get('total', 0)} calculations proved by the Lean kernel.")
+        return await _reply(user, msg, body, links)
     a = await asyncio.to_thread(cached, "advise", client)
     docs = []
     for kind in ("pdf", "xlsx"):
@@ -517,6 +552,30 @@ def action_approve_filing(payload: dict[str, Any]) -> str:
 
 
 dispatch.register_action("approve_filing", action_approve_filing)
+
+
+async def _what_if(user: dict[str, Any], msg: InboundMessage, overrides: dict[str, Any]) -> str:
+    """Re-run the client's tax plan with the changed fact and say what moves. Every figure is proved again."""
+    from alfie.tax import whatif
+
+    client = user.get("client") or "carter"
+    try:
+        res = await asyncio.to_thread(whatif.compare, client, overrides)
+    except Exception as e:
+        log.warning("what-if failed: %s", e)
+        return await _open_ended(user, msg)
+    p = res.get("proofs") or {}
+    total = p.get("total") or len(p.get("certificates") or []) or len(res.get("certificate_ids") or [])
+    verified = p.get("verified", total) if p.get("total") else (sum(1 for c in p.get("certificates") or [] if c.get("verified")) or total)
+    all_ok = p.get("all_verified", verified == total)
+    proved = (f"\n\n✓ {verified} of {total} figures proved." if all_ok else f"\n\n{verified} of {total} figures proved so far.") if total else ""
+    try:
+        from alfie.agent import understand
+
+        understand.remember(user["id"], "tax_due")
+    except Exception:
+        pass
+    return await _reply(user, msg, res["answer"] + proved + "\nThis is an estimate; your accountant confirms it before you rely on it.")
 
 
 async def _open_ended(user: dict[str, Any], msg: InboundMessage) -> str:

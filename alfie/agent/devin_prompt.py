@@ -97,4 +97,10 @@ OTHER ENDPOINTS (rarely needed; all take the AUTH header)
   POST $BASE/api/agent/documents  {{"client", "kind", "title", "sections"}}                       create one document
   POST $BASE/api/agent/notify     {{"user_id": "{user_id}", "title", "body", "severity", "links", "requires_confirmation", "proposed_action"}}
   GET  {base}/api/agent/clients/{{client}}/advice | /close | /chase | /issues | /pipeline | /profile     single parts of /context
+  GET  $BASE/api/agent/tax/rules   the tax rule catalogue (landlord, sole trader, company, VAT, CIS, set-aside) with sources
+  POST $BASE/api/agent/tax/plan    {{"client": "{client}", "overrides": {{...}}}}   scenario -> applicable rules -> proved plan and answer
+  POST $BASE/api/agent/tax/whatif  {{"client": "{client}", "text": "what if my salary goes up to £45,000"}}   plan now vs the what-if
+  For a tax question use /tax/plan (or /tax/whatif) first: its figures are already proved, quote them exactly. For an unusual
+  situation you may combine catalogue rules yourself, but every figure you derive must still be proved through "verify"
+  (kinds include class4_nic, corporation_tax, vat_from_gross, vat_due, cis_deduction, vat_threshold, annualise).
 """

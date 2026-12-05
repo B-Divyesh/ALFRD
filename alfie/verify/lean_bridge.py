@@ -196,7 +196,8 @@ BAND_FIELDS = {"basic": ("basicSlice", "basicTax"), "higher": ("higherSlice", "h
                "additional": ("additionalSlice", "additionalTax")}
 
 KINDS = ("property_tax", "income_tax", "payments_on_account", "letting_fee", "sum", "difference",
-         "deadline", "penalty_range", "split", "weeks_rent")
+         "deadline", "penalty_range", "split", "weeks_rent",
+         "class4_nic", "corporation_tax", "vat_from_gross", "vat_due", "cis_deduction", "vat_threshold", "annualise")
 
 
 def build_claim(kind: str, inputs: dict, outputs: dict) -> tuple[str, set[str], list[str]]:
@@ -287,6 +288,47 @@ def build_claim(kind: str, inputs: dict, outputs: dict) -> tuple[str, set[str], 
         w = _nat(inputs.get("weeks"), "weeks")
         if "amount_p" in outputs:
             eq(f"weeksRent {m} {w}", str(_nat(outputs["amount_p"], "amount_p")), "amount_p")
+    elif kind == "class4_nic":
+        year = inputs.get("year")
+        if year not in uk_tax.CLASS4:
+            raise ClaimError(f"no Class 4 table for {year!r}")
+        if uk_tax.CLASS4[year] != (1257000, 5027000, 600, 200):
+            raise ClaimError("the Class 4 table changed: update lean/Alfie/Basic.lean class4Nic first")
+        x = _nat(inputs.get("profit_p"), "profit_p")
+        if "nic_p" in outputs:
+            eq(f"class4Nic {x}", str(_nat(outputs["nic_p"], "nic_p")), "nic_p")
+    elif kind == "corporation_tax":
+        x = _nat(inputs.get("profit_p"), "profit_p")
+        if "tax_p" in outputs:
+            eq(f"corporationTax {x}", str(_nat(outputs["tax_p"], "tax_p")), "tax_p")
+    elif kind == "vat_from_gross":
+        g = _nat(inputs.get("gross_p"), "gross_p")
+        r = _nat(inputs.get("rate_bp", 2000), "rate_bp")
+        if "vat_p" in outputs:
+            eq(f"vatFromGross {g} {r}", str(_nat(outputs["vat_p"], "vat_p")), "vat_p")
+    elif kind == "vat_due":
+        o = _nat(inputs.get("output_vat_p"), "output_vat_p")
+        i_ = _nat(inputs.get("input_vat_p"), "input_vat_p")
+        if "due_p" in outputs:
+            eq(f"vatDue {o} {i_}", _ilit(_int(outputs["due_p"], "due_p")), "due_p")
+    elif kind == "cis_deduction":
+        l_ = _nat(inputs.get("labour_p"), "labour_p")
+        r = _nat(inputs.get("rate_bp", 2000), "rate_bp")
+        if "deduction_p" in outputs:
+            eq(f"cisDeduction {l_} {r}", str(_nat(outputs["deduction_p"], "deduction_p")), "deduction_p")
+    elif kind == "vat_threshold":
+        t = _nat(inputs.get("turnover_p"), "turnover_p")
+        if "over" in outputs:
+            eq(f"(vatThreshold {t}).1", _blit(_bool(outputs["over"], "over")), "over")
+        if "headroom_p" in outputs:
+            eq(f"(vatThreshold {t}).2", str(_nat(outputs["headroom_p"], "headroom_p")), "headroom_p")
+    elif kind == "annualise":
+        a = _nat(inputs.get("amount_p"), "amount_p")
+        m = _nat(inputs.get("months"), "months")
+        if m == 0:
+            raise ClaimError("months must be positive")
+        if "annual_p" in outputs:
+            eq(f"annualise {a} {m}", str(_nat(outputs["annual_p"], "annual_p")), "annual_p")
     else:
         raise ClaimError(f"unknown kind {kind!r}; known: {', '.join(KINDS)}")
 

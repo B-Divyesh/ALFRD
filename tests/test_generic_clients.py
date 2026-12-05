@@ -111,8 +111,10 @@ def test_switching_client_in_the_chat(world):
     assert "Hughes Build & Renovate" in fin and "£23,324.00 came in" in fin and "/s/" in fin
     assert "Brixmoor" in ask("2") or "Brixmoor" in ask("what do you still need from me?")
     assert "7 January 2027" in ask("what's due?")
-    honest = ask("how much should I put aside for tax?")
-    assert "Helen Carter" in honest and "£6,979.11" not in honest
+    tax = ask("how much should I put aside for tax?")  # the tax layer plans for any kind of client, not only Helen
+    assert tax.startswith("Sam, put aside") and "£6,979.11" not in tax and "wired for one client" not in tax
+    filing = ask("file my quarterly update")
+    assert "Helen Carter" in filing, "filing end to end is still Helen-only, and Alfie says so"
     assert "You're now Maya Fernandes" in ask("switch to larkhall")
     assert "Larkhall Coffee Roasters" in ask("show me my financials")
     # ordinary sentences never switch client

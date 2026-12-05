@@ -143,6 +143,54 @@ def rules() -> Any:
             "upcoming_changes": _jsonable(uk_tax.upcoming_rule_changes(date.today()))}
 
 
+# ----------------------------------------------------------------------------- the tax layer (alfie/tax)
+
+
+class TaxPlanIn(BaseModel):
+    client: str
+    overrides: dict[str, Any] | None = None
+
+
+class TaxWhatIfIn(BaseModel):
+    client: str
+    text: str = ""
+    overrides: dict[str, Any] | None = None
+
+
+@router.get("/api/agent/tax/rules")
+def tax_rules() -> Any:
+    """The rule catalogue: every tax rule the planner can apply, who it applies to and its source."""
+    from alfie.tax import catalogue
+
+    return {"rules": catalogue.catalogue()}
+
+
+@router.post("/api/agent/tax/plan")
+async def tax_plan(body: TaxPlanIn) -> Any:
+    """Scenario -> applicable rules -> every step proved -> the answer, for any client."""
+    from alfie.tax import planner
+
+    try:
+        return _jsonable(await asyncio.to_thread(planner.plan, body.client, body.overrides))
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+@router.post("/api/agent/tax/whatif")
+async def tax_whatif(body: TaxWhatIfIn) -> Any:
+    """'What if my salary goes up to £45,000?' - the plan now against the plan under the change, difference proved."""
+    from alfie.tax import whatif
+
+    overrides = body.overrides or whatif.parse(body.text)
+    if not overrides:
+        raise HTTPException(422, "I could not read a what-if from that. Try: 'what if my salary goes up to £45,000', "
+                                 "'if rent rises 5%', 'what if profit is 10% lower'.")
+    try:
+        return _jsonable(await asyncio.to_thread(whatif.compare, body.client, overrides))
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+
+
 class VerifyIn(BaseModel):
     kind: str
     inputs: dict[str, Any]

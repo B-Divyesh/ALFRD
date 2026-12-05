@@ -366,3 +366,77 @@ def weeks_rent(monthly_rent_p: int, weeks: int) -> int:
     """monthly × 12 × weeks / 52, rounded half up to the penny (Lean: weeksRent)."""
     _check_nat(monthly_rent_p=monthly_rent_p, weeks=weeks)
     return (monthly_rent_p * 12 * weeks * 2 + 52) // 104
+
+
+# ----------------------------------------------------------------------------- business taxes (reference/rates.md sections 2, 3, 4, 6)
+
+URL_CLASS4 = "https://www.gov.uk/self-employed-national-insurance-rates"
+URL_CORPORATION_TAX = "https://www.gov.uk/corporation-tax-rates"
+URL_VAT_RATES = "https://www.gov.uk/vat-rates"
+URL_VAT_REGISTER = "https://www.gov.uk/register-for-vat"
+URL_CIS = "https://www.gov.uk/what-you-must-do-as-a-cis-contractor/make-deductions-and-pay-subcontractors"
+
+# Class 4 National Insurance, per tax year: (lower profits limit, upper profits limit, main rate bp, additional rate bp)
+CLASS4: dict[str, tuple[int, int, int, int]] = {"2026-27": (12_570_00, 50_270_00, 600, 200)}
+
+CT_SMALL_LIMIT_P = 50_000_00      # profits up to here: small profits rate
+CT_MAIN_LIMIT_P = 250_000_00      # profits from here: main rate
+CT_SMALL_BP = 1900
+CT_MAIN_BP = 2500                 # marginal relief fraction is 3/200
+
+VAT_THRESHOLD_P = 90_000_00       # rolling 12-month taxable turnover
+
+
+def class4_nic(year: str, profit_p: int) -> int:
+    """Class 4 NI on a year's self-employed profit: the main rate between the lower and upper profits limits,
+    the additional rate above. Each band is floored to the penny once. Lean: class4Nic."""
+    _check_nat(profit_p=profit_p)
+    if year not in CLASS4:
+        raise ValueError(f"no Class 4 table for {year!r}; known: {', '.join(CLASS4)}")
+    lower, upper, main, extra = CLASS4[year]
+    return bp(nsub(min(profit_p, upper), lower), main) + bp(nsub(profit_p, upper), extra)
+
+
+def corporation_tax(profit_p: int) -> int:
+    """Corporation Tax for one company and a 12-month period (financial year 2026): 19% up to £50,000, 25% from
+    £250,000, and in between 25% less marginal relief of 3/200 x (£250,000 - profit). One floor per term.
+    Lean: corporationTax."""
+    _check_nat(profit_p=profit_p)
+    if profit_p <= CT_SMALL_LIMIT_P:
+        return bp(profit_p, CT_SMALL_BP)
+    if profit_p >= CT_MAIN_LIMIT_P:
+        return bp(profit_p, CT_MAIN_BP)
+    return nsub(bp(profit_p, CT_MAIN_BP), (3 * (CT_MAIN_LIMIT_P - profit_p)) // 200)
+
+
+def vat_from_gross(gross_p: int, rate_bp: int = 2000) -> int:
+    """The VAT inside a VAT-inclusive amount: gross x rate / (100% + rate), floored (20% is the 1/6 fraction).
+    Lean: vatFromGross."""
+    _check_nat(gross_p=gross_p, rate_bp=rate_bp)
+    return (gross_p * rate_bp) // (10000 + rate_bp)
+
+
+def vat_due(output_vat_p: int, input_vat_p: int) -> int:
+    """VAT to pay for a period: output VAT less input VAT. Negative means a repayment. Lean: vatDue."""
+    _check_nat(output_vat_p=output_vat_p, input_vat_p=input_vat_p)
+    return output_vat_p - input_vat_p
+
+
+def cis_deduction(labour_p: int, rate_bp: int = 2000) -> int:
+    """Tax a contractor takes off a subcontractor's labour (20% registered, 30% not), floored. Lean: cisDeduction."""
+    _check_nat(labour_p=labour_p, rate_bp=rate_bp)
+    return bp(labour_p, rate_bp)
+
+
+def vat_threshold(turnover_p: int) -> tuple[bool, int]:
+    """(over the £90,000 registration threshold?, headroom left in pence; 0 when over). Lean: vatThreshold."""
+    _check_nat(turnover_p=turnover_p)
+    return turnover_p > VAT_THRESHOLD_P, nsub(VAT_THRESHOLD_P, turnover_p)
+
+
+def annualise(amount_p: int, months: int) -> int:
+    """Scale an amount seen over `months` months to a year: amount x 12 / months, floored. Lean: annualise."""
+    _check_nat(amount_p=amount_p, months=months)
+    if months == 0:
+        raise ValueError("months must be positive")
+    return (amount_p * 12) // months

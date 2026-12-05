@@ -12,17 +12,18 @@ something could cost you money, Alfie phones. Nothing is sent or filed without a
 | --- | --- |
 | **Hackathon** | ALFRD Hackathon, 5 December 2026 · Alfrd × Cognition · **Agents in the Middle** |
 | **Routes** | **Advise** (lead, Level 3) · **Close** (Level 2) · **Chase** (Level 2) |
-| **Client** | Helen Carter (`carter`): a landlord with three flats, on Making Tax Digital since April 2026 |
+| **Clients** | All five Keane & Keith clients. Helen Carter (`carter`, a landlord with three flats) is the lead case; Maya, Sam, Ellie and Jordan are one message away ("I'm Maya") |
 | **Side challenge** | Money Talks (ElevenLabs) |
 | **Data** | Keane & Keith synthetic data, Alfrd (CC BY 4.0) · [hackathon notes](docs/hackathon/README.md) |
 
 ## Try it in two minutes
 
-1. **Sign up** on the site's home page (`/app`) with just your name, or **text "hi"** to **+1 (628) 290-8766** on iMessage.
+1. **Sign up** on the site's home page (`/app`) with just your name and pick a client, or **text "hi"** to **+1 (628) 290-8766** on iMessage.
    Either way Alfie creates your demo account on Helen Carter's books and sends the demo steps.
 2. **Tap or reply with a number**: 1 for the October video, 2 for the tax answer,
    3 for the April 2027 changes, 5 to check the books, 8 to file the quarterly update, 9 for what is due.
-3. **Ask in your own words**: "show me my financials", "make me a PowerPoint", "send me a video about my tax bill".
+3. **Ask in your own words**: "show me my financials", "make me a PowerPoint", "send me a video about my tax bill",
+   "what if my salary goes up to £45,000?", or "I'm Sam" to become another client.
 4. **Trigger urgent call** in the chat page's demo controls: Alfie phones about the costly problem it found; say yes or
    press 1 and the client gets the message with a freshly created document.
 
@@ -134,6 +135,43 @@ Lean cannot prove that our rule table matches the law, that a document is genuin
 The rule table is transcribed from cited GOV.UK pages and monitored, every figure links back to its document, and
 Fiona approves the judgement calls.
 
+## The tax layer: scenario, rules, planner
+
+The tax logic is not written for one client. It is a separate layer (`alfie/tax/`) in three parts:
+
+```mermaid
+flowchart LR
+  F["A client's own files<br/>profile, bank, filings, HMRC record"] --> S["Scenario<br/>landlord, sole trader or company<br/>VAT, construction scheme, other income"]
+  S --> P["Planner<br/>picks the rules that apply"]
+  C["Rule catalogue<br/>each rule formalised in Lean"] --> P
+  P --> L["Lean 4<br/>proves every step"]
+  L --> A["The answer<br/>what to put aside, by when,<br/>what was assumed, what it can't tell"]
+  W["What if...?<br/>one fact changed"] --> S
+```
+
+- **Scenario** (`scenario.py`): what kind of taxpayer this is, read from their profile, bank lines, last year's filing and HMRC's record.
+- **Rules** (`catalogue.py`, `alfie/rules/uk_tax.py`, `lean/Alfie/Basic.lean`): income tax, the landlord's mortgage-interest
+  credit, payments on account, National Insurance for the self-employed, Corporation Tax with marginal relief, VAT,
+  construction-scheme deductions and the VAT registration threshold. Each is written once, in Python and in Lean, and
+  knows nothing about any particular client.
+- **Planner** (`planner.py`): picks the rules that apply, runs them, has Lean prove every step and builds the answer.
+
+| Client | What they are | The plan today |
+| --- | --- | --- |
+| Helen Carter | Landlord | £6,979.11 by 31 January; this year's tax about £12,658.75 |
+| Sam Hughes | Sole trader, VAT, construction scheme | £3,810.50 by 31 January; this year's tax about £9,113.15 before £1,346.00 already deducted on site |
+| Jordan Lee | Sole trader, not VAT-registered | £20,322.60 by 31 January; sales are running above the VAT registration threshold, and Alfie says so |
+| Larkhall Coffee Roasters | Limited company, VAT | VAT guide £1,532.17 by 7 January; Corporation Tax estimate £2,845.30 |
+| Marram & Moth | Limited company, VAT | VAT guide £6,025.20 by 7 January; Corporation Tax estimate £15,316.45 |
+
+**What if?** "What if my salary goes up to £45,000?" re-runs the plan with that one fact changed and proves the
+difference: Helen's estimated tax goes from £12,658.75 to £14,458.75, which is £1,800.00 more. Devin has the catalogue
+as tools (`/api/agent/tax/rules`, `/plan`, `/whatif`), so for an unusual situation it can combine rules itself and still
+cannot state a figure Lean has not proved.
+
+For the two companies the profit is estimated from three months of bank movements, which is not accounting profit; the
+answer says so and lists what it could not classify. This quarter's VAT is shown as last quarter's bill as a guide.
+
 ## It explains itself
 
 When something is hard to follow, Alfie sends a short vertical video with captions and an ElevenLabs voice, and the
@@ -223,7 +261,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 scripts/fetch_pack.sh                   # Keane & Keith pack into data/pack
 cp .env.example .env                    # blank keys run in dry-run: every message goes to the outbox table
 scripts/run_local.sh                    # seeds Fiona and Helen, serves http://localhost:8000/app
-.venv/bin/python -m pytest -q           # 169 tests
+.venv/bin/python -m pytest -q           # 246 tests
 .venv/bin/python scripts/walkthrough.py # 18 live scenario checks against the running server
 ```
 
@@ -237,12 +275,14 @@ Lean 4.36 comes through elan (`lean/lean-toolchain`). Keys, webhooks and the ver
 - **Reused:** the Keane & Keith pack (CC BY 4.0), Lean 4 core, and open-source libraries: FastAPI, pdfplumber,
   python-docx, openpyxl, python-pptx, reportlab, Pillow, httpx, twilio.
 - **Limits:**
-  - Helen Carter is the client wired end to end. The other four clients answer "not wired up yet".
+  - Helen Carter has the full depth: every statement line traced, the eight-stage pipeline, filing preparation and nine
+    explainers. The other four clients have the money summary, the firm's questions, deadlines, documents, a cash video
+    and a tax plan, but not line-by-line readers for their platform exports (Stripe, Shopify, Etsy) or VAT returns.
+  - Company tax figures are estimates from bank movements. This quarter's VAT is not calculated; last quarter's is the guide.
   - The filing is prepared, proved and approved. Sending it to HMRC's API is not connected.
   - On a Twilio trial, calls reach verified numbers only and WhatsApp replies are limited to templates.
   - Replying to Alfie's emails needs the provider's inbound hook to be pointed at `/webhooks/email`.
   - The deposit check cannot read the scanned tenancy summary, and says so.
-  - The tax projection assumes December to March look like November.
 
 ## Team
 

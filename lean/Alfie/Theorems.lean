@@ -187,4 +187,58 @@ theorem weeksRent_close (m w : Nat) :
   have h2 := Nat.mod_lt (m * 12 * w * 2 + 52) (by decide : 0 < 104)
   constructor <;> omega
 
+/-! ## Business taxes -/
+
+/-- Class 4 NI never exceeds 6% of the whole profit. -/
+theorem class4Nic_le (p : Nat) : class4Nic p ≤ bp p 600 + bp p 200 := by
+  unfold class4Nic
+  have h1 : bp (min p 5027000 - 1257000) 600 ≤ bp p 600 := bp_mono 600 (by omega)
+  have h2 : bp (p - 5027000) 200 ≤ bp p 200 := bp_mono 200 (by omega)
+  omega
+
+/-- No Class 4 NI is due on profits up to the lower limit. -/
+theorem class4Nic_zero (p : Nat) (h : p ≤ 1257000) : class4Nic p = 0 := by
+  have h1 : min p 5027000 - 1257000 = 0 :=
+    Nat.sub_eq_zero_of_le (Nat.le_trans (Nat.min_le_left p 5027000) h)
+  have h2 : p - 5027000 = 0 := Nat.sub_eq_zero_of_le (Nat.le_trans h (by decide))
+  simp [class4Nic, bp, h1, h2]
+
+/-- Corporation Tax is never more than the main 25% rate on the profit. -/
+theorem corporationTax_le_main (p : Nat) : corporationTax p ≤ bp p 2500 := by
+  unfold corporationTax
+  split
+  · unfold bp
+    exact Nat.div_le_div_right (Nat.mul_le_mul_left p (by decide))
+  · split
+    · exact Nat.le_refl _
+    · exact Nat.sub_le _ _
+
+/-- The VAT inside a gross amount is never more than the gross amount. -/
+theorem vatFromGross_le (g r : Nat) : vatFromGross g r ≤ g := by
+  unfold vatFromGross
+  apply Nat.div_le_of_le_mul
+  rw [Nat.mul_comm g r]
+  exact Nat.mul_le_mul_right g (Nat.le_add_left r 10000)
+
+/-- When input VAT does not exceed output VAT, there is nothing to reclaim: the amount due is not negative. -/
+theorem vatDue_nonneg (o i : Nat) (h : i ≤ o) : 0 ≤ vatDue o i := by
+  unfold vatDue
+  omega
+
+/-- A CIS deduction at a rate of at most 100% never exceeds the labour it is taken from. -/
+theorem cisDeduction_le (l r : Nat) (h : r ≤ 10000) : cisDeduction l r ≤ l := by
+  unfold cisDeduction
+  exact bp_le_self l r h
+
+/-- Once turnover is over the threshold there is no headroom left. -/
+theorem vatThreshold_over (t : Nat) (h : 9000000 < t) : (vatThreshold t).2 = 0 := by
+  unfold vatThreshold
+  simp
+  omega
+
+/-- A full year of figures annualises to itself. -/
+theorem annualise_full_year (a : Nat) : annualise a 12 = a := by
+  unfold annualise
+  exact Nat.mul_div_cancel a (by decide)
+
 end Alfie

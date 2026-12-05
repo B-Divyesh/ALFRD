@@ -34,7 +34,8 @@ def _cases(n: int, seed: int) -> list[tuple[str, dict, dict]]:
     rng = random.Random(seed)
     years = sorted(uk_tax.TAX_YEARS)
     out: list[tuple[str, dict, dict]] = []
-    for i in range(n):
+    extra = min(n, max(7, n // 4))   # the last quarter of the run exercises the business-tax kinds; the total stays n
+    for i in range(n - extra):
         k = i % 8
         if k in (0, 1):
             year = rng.choice(years)
@@ -75,6 +76,32 @@ def _cases(n: int, seed: int) -> list[tuple[str, dict, dict]]:
             fee, vat, tot = uk_tax.letting_fee(rent)
             out.append(("letting_fee", {"rent_p": rent, "rate_bp": 1200, "vat_bp": 2000},
                         {"fee_p": fee, "vat_p": vat, "total_p": tot}))
+    # business taxes: each of the seven kinds in turn
+    ct_edges = [0, 1, 5_000_000 - 1, 5_000_000, 5_000_000 + 1, 25_000_000 - 1, 25_000_000, 25_000_000 + 1]
+    for i in range(extra):
+        k = i % 7
+        if k == 0:
+            x = _amount(rng)
+            out.append(("class4_nic", {"year": "2026-27", "profit_p": x}, {"nic_p": uk_tax.class4_nic("2026-27", x)}))
+        elif k == 1:
+            x = rng.choice(ct_edges) if rng.random() < 0.5 else rng.randint(0, 40_000_000)
+            out.append(("corporation_tax", {"profit_p": x}, {"tax_p": uk_tax.corporation_tax(x)}))
+        elif k == 2:
+            g, r = rng.randint(0, 50_000_00), rng.choice([2000, 500, 0])
+            out.append(("vat_from_gross", {"gross_p": g, "rate_bp": r}, {"vat_p": uk_tax.vat_from_gross(g, r)}))
+        elif k == 3:
+            o, i_ = rng.randint(0, 20_000_00), rng.randint(0, 20_000_00)
+            out.append(("vat_due", {"output_vat_p": o, "input_vat_p": i_}, {"due_p": uk_tax.vat_due(o, i_)}))
+        elif k == 4:
+            l_, r = rng.randint(0, 50_000_00), rng.choice([2000, 3000, 0])
+            out.append(("cis_deduction", {"labour_p": l_, "rate_bp": r}, {"deduction_p": uk_tax.cis_deduction(l_, r)}))
+        elif k == 5:
+            t = rng.choice([0, 9_000_000 - 1, 9_000_000, 9_000_000 + 1]) if rng.random() < 0.5 else rng.randint(0, 20_000_000)
+            over, room = uk_tax.vat_threshold(t)
+            out.append(("vat_threshold", {"turnover_p": t}, {"over": over, "headroom_p": room}))
+        else:
+            a, m = _amount(rng), rng.randint(1, 12)
+            out.append(("annualise", {"amount_p": a, "months": m}, {"annual_p": uk_tax.annualise(a, m)}))
     return out
 
 

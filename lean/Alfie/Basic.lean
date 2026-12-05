@@ -194,4 +194,32 @@ def splitEach (total parts : Nat) : Nat := (total + parts - 1) / parts
 to the penny. -/
 def weeksRent (monthly weeks : Nat) : Nat := (monthly * 12 * weeks * 2 + 52) / 104
 
+/-! ## Business taxes (reference/rates.md sections 2, 3, 4 and 6) -/
+
+/-- Class 4 National Insurance for 2026-27: 6% of profit between £12,570 and £50,270, 2% above. -/
+def class4Nic (profit : Nat) : Nat :=
+  bp (min profit 5027000 - 1257000) 600 + bp (profit - 5027000) 200
+
+/-- Corporation Tax, one company, 12-month period, financial year 2026: 19% up to £50,000; 25% from
+£250,000; in between 25% less marginal relief of 3/200 × (£250,000 − profit). -/
+def corporationTax (profit : Nat) : Nat :=
+  if profit ≤ 5000000 then bp profit 1900
+  else if 25000000 ≤ profit then bp profit 2500
+  else bp profit 2500 - 3 * (25000000 - profit) / 200
+
+/-- The VAT inside a VAT-inclusive amount (20% is the familiar 1/6 fraction). -/
+def vatFromGross (gross rate : Nat) : Nat := gross * rate / (10000 + rate)
+
+/-- VAT to pay: output VAT less input VAT. Negative is a repayment. -/
+def vatDue (output input : Nat) : Int := (output : Int) - (input : Int)
+
+/-- Construction Industry Scheme: tax taken off a subcontractor's labour. -/
+def cisDeduction (labour rate : Nat) : Nat := bp labour rate
+
+/-- VAT registration test against the £90,000 threshold: (over?, headroom left). -/
+def vatThreshold (turnover : Nat) : Bool × Nat := (decide (9000000 < turnover), 9000000 - turnover)
+
+/-- Scale an amount seen over `months` months to a full year, rounded down. -/
+def annualise (amount months : Nat) : Nat := amount * 12 / months
+
 end Alfie
