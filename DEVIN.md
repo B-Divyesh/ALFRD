@@ -21,13 +21,21 @@ Guardrails in the playbook:
 - Anything with an outside effect goes through `POST /api/agent/notify` with `requires_confirmation: true`, so a person says YES first.
 - It never shows the API token to the user.
 
-## Status today
+## What ran today (5 December 2026)
 
-- The Devin integration is implemented and tested against a mock transport (`tests/test_devin.py`).
-- With no `DEVIN_API_KEY` in `.env`, the orchestrator answers through its local fast path and says the research agent isn't connected.
-- _Fill in after the live run: session link(s), what was asked, and how we checked the result._
+- **Local Devin CLI, twice:** Helen asked "Why was my October payout from Hollybush so much lower than September?" Devin read
+  the pipeline, advice and close endpoints, asked Lean to verify four figures of its own, created a PDF breakdown in shared
+  storage and posted its answer. All 11 amounts in the answer passed the figure gate.
+- **Devin cloud session through the v3 API:** https://app.devin.ai/sessions/6e9219ad7ac0471581cb8a214906f888 - it reached our
+  tool API through the public tunnel, checked Helen's pipeline status and posted its reply.
+- How we checked: the server log shows each tool call, the audit table records the gate result for every answer, and
+  `tests/test_devin.py` covers the client against a mock transport.
+
+## What Devin does not do
+
+The tax answer, the quarterly update, the filing preparation and the explainer videos come from the deterministic engine, so
+they are fast and repeatable. Devin handles everything that has no fixed path, using those results as its tools.
 
 ## During the build
 
-_If the team used Devin for any part of the code, say here what it was asked to do and how we reviewed and
-tested the diff. If not: "We did not use Devin to write code for this entry."_
+We did not use Devin or DeepWiki to write the code for this entry.
