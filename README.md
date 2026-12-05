@@ -242,13 +242,14 @@ Lean 4.36 comes through elan (`lean/lean-toolchain`). Keys, webhooks and the ver
 
 ## Team
 
-- **Divyesh** ([B-Divyesh](https://github.com/B-Divyesh)): the product and everything outside the two messaging connections.
+- **Divyesh** ([B-Divyesh](https://github.com/B-Divyesh)): the product end to end.
   That covers the idea and demo design; the engine for Advise, Close, Chase and filing; the Lean proofs, the eight-stage
   pipeline and the figure gate; the Devin agent and its tool API; ElevenLabs voice, voice-note transcription and the
   animated explainer videos; email, documents and shared storage; the website, sign-up, chat page and dashboard; the
   launch video; and end-to-end testing on real phones and inboxes.
-- **Lewis** ([SimpsonLWH](https://github.com/SimpsonLWH)): the Linq (iMessage) and Twilio connections for the app, including
-  the accounts, lines and webhooks and the Twilio voice-call work, plus the handbook and data-pack research in
-  `docs/hackathon` and the idea shortlist checked against the released pack.
+- **Lewis** ([SimpsonLWH](https://github.com/SimpsonLWH)): the event and research material in `docs/hackathon`: the event
+  handbook, the Keane & Keith pack handbook, seven research notes, the ideas shortlist checked against the released
+  pack, the opening and closing ceremony deck, and `connectors.md`, which records the Linq, ElevenLabs, n8n and
+  Twilio accounts, plans and limits the demo runs on.
 
 Showcase: yes
