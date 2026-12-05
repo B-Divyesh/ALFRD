@@ -8,6 +8,7 @@ Saturday 5 December 2026 · University of Westminster, London
 - [Keane & Keith track handbook](keane-keith-handbook.md) contains the accounting scenarios, five client profiles, and fuller Close, Chase and Advise briefs. It is reproduced verbatim from **Keane & Keith synthetic data, Alfrd**. Use the event handbook for team size, prizes and submission logistics where the sources differ. [Upstream v1.0 handbook](https://github.com/1337Xcode/alfrd-keane-keith-pack/blob/v1.0/HANDBOOK.md) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 - Download the full archive or one of the five client ZIPs. Use the worked June–August quarter to check your approach where available, the open September–November files for the main flow, and the December arrivals to test how it handles new evidence. [Keane & Keith v1.0 release](https://github.com/1337Xcode/alfrd-keane-keith-pack/releases/tag/v1.0)
 - The data map lists the joins, source paths and date rules. The pack is synthetic. Credit **Keane & Keith synthetic data, Alfrd** under CC BY 4.0. The Python starter is MIT-licensed. [Data map](https://github.com/1337Xcode/alfrd-keane-keith-pack/blob/v1.0/DATA_MAP.md) · [Data dictionary](https://github.com/1337Xcode/alfrd-keane-keith-pack/blob/v1.0/DATA_DICTIONARY.md) · [Starter](https://github.com/1337Xcode/alfrd-keane-keith-pack/tree/v1.0/starter)
+- [Connector setup](connectors.md) records the accounts, plan limits and verification status for Linq, ElevenLabs, n8n and Twilio.
 
 ## Pre-hack company research
 
