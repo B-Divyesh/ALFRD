@@ -331,6 +331,15 @@ async def handle_inbound(msg: InboundMessage) -> str:
         if task:
             return await say(await handle_confirmation(task["id"], m.group(1).lower() in ("yes", "y", "confirm"), via=msg.channel))
 
+    if msg.media and all(_is_audio_media(msg, i, m) for i, m in enumerate(msg.media)):
+        heard = await intake.transcribe_media(user, msg.media, msg.raw or {})
+        if heard:
+            await say(f"I heard: \"{heard[:400]}\"")
+            msg = InboundMessage(msg.channel, msg.sender, heard, [], {**(msg.raw or {}), "transcribed": True})
+            text = heard
+        else:
+            return await say("I couldn't make out that voice note - could you say it again or type it?")
+
     creds_reply = await intake.handle_credentials(user, msg.sender, text)
     if creds_reply:
         return await say(creds_reply)
@@ -399,3 +408,9 @@ async def handle_call_result(event_id: str, transcript: str, collected: dict[str
     decision = str(collected.get("decision", "")).lower()
     if task and decision in ("approve", "decline"):
         await handle_confirmation(task["id"], decision == "approve", via="voice")
+
+
+def _is_audio_media(msg: InboundMessage, i: int, media: str) -> bool:
+    from proven.media import stt
+
+    return stt.is_audio(str(media), str((msg.raw or {}).get(f"MediaContentType{i}", "")))

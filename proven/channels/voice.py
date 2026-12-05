@@ -139,6 +139,39 @@ def gather_twiml(brief: CallBrief) -> str:
     )
 
 
+def voice_from() -> str:
+    s = config.settings
+    return s.twilio_voice_from or s.twilio_whatsapp_from.replace("whatsapp:", "")
+
+
+async def call_elevenlabs_twilio(brief: CallBrief) -> tuple[str, dict[str, Any]]:
+    """The ElevenLabs agent on an ordinary Twilio call: ElevenLabs' register-call returns TwiML that
+    streams the call to the agent (which does its own speech-to-text and voice), and Twilio places the
+    call fetching that TwiML from a single-use URL on our public base (trial accounts can't send TwiML inline)."""
+    s = config.settings
+    frm = voice_from()
+    async with http_client(30) as client:
+        r = await client.post("https://api.elevenlabs.io/v1/convai/twilio/register-call",
+                              headers={"xi-api-key": s.elevenlabs_api_key},
+                              json={"agent_id": s.elevenlabs_agent_id, "from_number": frm, "to_number": brief.to_number,
+                                    "direction": "outbound",
+                                    "conversation_initiation_client_data": {"dynamic_variables": dynamic_variables(brief)}})
+        if r.status_code >= 300:
+            raise RuntimeError(f"elevenlabs register-call {r.status_code}: {r.text[:200]}")
+        twiml = r.text if r.text.lstrip().startswith("<") else (r.json().get("twiml") or r.text)
+        url = f"https://api.twilio.com/2010-04-01/Accounts/{s.twilio_account_sid}/Calls.json"
+        from proven.api import twiml_routes
+
+        token = twiml_routes.save(twiml)
+        form = {"To": brief.to_number, "From": frm, "Url": f"{s.public_base_url}/webhooks/twilio/twiml/{token}"}
+        t = await client.post(url, data=form,
+                              auth=httpx.BasicAuth(s.twilio_account_sid, s.twilio_auth_token))
+    data = t.json() if t.content else {}
+    if t.status_code >= 300:
+        raise RuntimeError(f"twilio {t.status_code}: {data.get('message', t.text[:200])}")
+    return data.get("sid", ""), {"sid": data.get("sid"), "status": data.get("status"), "from": frm}
+
+
 async def call_twilio(brief: CallBrief) -> tuple[str, dict[str, Any]]:
     s = config.settings
     url = f"https://api.twilio.com/2010-04-01/Accounts/{s.twilio_account_sid}/Calls.json"

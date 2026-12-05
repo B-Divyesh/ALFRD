@@ -21,6 +21,9 @@ from typing import Any
 
 from proven import config
 from proven.core import store
+import logging
+
+log = logging.getLogger("proven.intake")
 
 store.register_schema("""
 CREATE TABLE IF NOT EXISTS info_requests (
@@ -310,3 +313,29 @@ async def handle_upload(user: dict[str, Any], media: list[str], raw: dict[str, A
         replies.append(("I already had this exact file, so nothing is double counted. " if dup else "Filed. ")
                        + recognised + pipe_line + f"\nYour copy: {link}")
     return "\n\n".join(replies) or "I didn't receive a file."
+
+
+async def transcribe_media(user: dict[str, Any], media: list[str], raw: dict[str, Any]) -> str:
+    """Download each voice note, keep a copy in the shared folder, return the transcript text."""
+    import asyncio
+
+    from proven.media import stt
+    from proven.storage import files
+
+    texts = []
+    for i, url in enumerate(media):
+        try:
+            data = Path(url).read_bytes() if not str(url).startswith(("http://", "https://")) and Path(url).is_file() else await _download(url)
+        except Exception as e:
+            log.warning("voice note download failed: %s", e)
+            continue
+        ctype = raw.get(f"MediaContentType{i}", "") or mimetypes.guess_type(str(url))[0] or ""
+        name = f"{str(raw.get('MessageSid', 'voice'))[:12]}_{i}{EXT.get(ctype.split(';')[0], Path(str(url).split('?')[0]).suffix or '.ogg')}"
+        files.save_file(user["org_id"], name, data, created_by=user["id"], client=user.get("client", ""), folder="voice-notes")
+        try:
+            out = await asyncio.to_thread(stt.transcribe, data, name)
+            texts.append(out["text"])
+            store.audit(f"user:{user['id']}", "voice_note_transcribed", {"provider": out["provider"], "chars": len(out["text"])})
+        except stt.STTUnavailable as e:
+            log.warning("transcription failed: %s", e)
+    return " ".join(t for t in texts if t).strip()

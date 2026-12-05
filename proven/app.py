@@ -26,6 +26,7 @@ ROUTERS = [
     "proven.api.monitor_routes",
     "proven.api.files_routes",
     "proven.api.connect_routes",
+    "proven.api.twiml_routes",
 ]
 
 _loaded: dict[str, str] = {}

@@ -109,6 +109,9 @@ def configured(channel: str) -> bool:
         return bool(s.elevenlabs_api_key and s.elevenlabs_agent_id and s.elevenlabs_phone_number_id)
     if channel == "twilio_call":
         return bool(s.twilio_account_sid and s.twilio_auth_token and s.twilio_voice_from)
+    if channel == "elevenlabs_twilio":  # ElevenLabs agent on a plain Twilio call (no number import needed)
+        return bool(s.elevenlabs_api_key and s.elevenlabs_agent_id and s.twilio_account_sid and s.twilio_auth_token
+                    and (s.twilio_voice_from or s.twilio_whatsapp_from))
     return False
 
 
@@ -182,7 +185,7 @@ async def place_call(brief: CallBrief) -> SendResult:
         err = "no phone number for recipient"
         record("voice", to, script, payload, dry_run=False, ok=False, error=err, event_id=brief.event_id)
         return SendResult(ok=False, channel="voice", to=to, error=err)
-    if force_dry_run() or not (configured("elevenlabs_call") or configured("twilio_call")):
+    if force_dry_run() or not (configured("elevenlabs_call") or configured("elevenlabs_twilio") or configured("twilio_call")):
         record("voice", to, script, payload, dry_run=True, ok=True, event_id=brief.event_id)
         return SendResult(ok=True, channel="voice", to=to, dry_run=True)
     held = live_send_blocked("voice", to)
@@ -193,6 +196,9 @@ async def place_call(brief: CallBrief) -> SendResult:
         if configured("elevenlabs_call"):
             provider_id, extra = await voice.call_elevenlabs(brief)
             payload["provider"] = {"via": "elevenlabs", **extra}
+        elif configured("elevenlabs_twilio"):
+            provider_id, extra = await voice.call_elevenlabs_twilio(brief)
+            payload["provider"] = {"via": "elevenlabs+twilio", **extra}
         else:
             provider_id, extra = await voice.call_twilio(brief)
             payload["provider"] = {"via": "twilio", **extra}
