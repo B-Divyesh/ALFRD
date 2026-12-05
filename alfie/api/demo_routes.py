@@ -79,6 +79,16 @@ async def demo_call(x_alfie_key: str = Header(default=""), ukey: str = Query(def
         note = "Test mode: no call placed. The alert was sent as a message with a voice note."
     else:
         note = "No phone number on this account, so the alert was sent as a message with a voice note."
+    try:  # say in the chat what is happening and what to do next
+        from alfie.channels import base as channels
+
+        client = store.one("SELECT id FROM users WHERE org_id=? AND role='client' ORDER BY created LIMIT 1", (person["org_id"],)) or person
+        steps = ("What happens next: answer the call, say yes or press 1, and I'll send the client the message with a new document. "
+                 "You'll see it here, and on the phone that answered.") if (call.get("ok") and not call.get("dry_run")) else \
+                "What happens next: play the voice note, then tap Approve on the card. I'll send the client the message with a new document."
+        await channels.send("web", client["id"], f"{note}\n{steps}")
+    except Exception:
+        pass
     return {"ok": True, "route": r.get("route"), "event": r.get("event"), "task": r.get("task"), "to": phone,
             "called": bool(call.get("ok") and not call.get("dry_run")), "note": note}
 
