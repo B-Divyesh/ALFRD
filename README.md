@@ -16,6 +16,16 @@ something could cost you money, Alfie phones. Nothing is sent or filed without a
 | **Side challenge** | Money Talks (ElevenLabs) |
 | **Data** | Keane & Keith synthetic data, Alfrd (CC BY 4.0) · [hackathon notes](docs/hackathon/README.md) |
 
+## Try it in two minutes
+
+1. **Sign up** on the site's home page (`/app`) with just your name, or **text "hi"** to **+1 (628) 290-8766** on iMessage.
+   Either way Alfie creates your demo account on Helen Carter's books and sends the demo steps.
+2. **Tap or reply with a number**: 1 for the October video, 2 for the tax answer (then approve it as the accountant),
+   3 for the April 2027 changes, 5 to check the books, 8 to file the quarterly update, 9 for what is due.
+3. **Ask in your own words**: "show me my financials", "make me a PowerPoint", "send me a video about my tax bill".
+4. **Trigger urgent call** in the chat page's demo controls: Alfie phones about the costly problem it found; say yes or
+   press 1 and the client gets the message with a freshly created document.
+
 ## One conversation
 
 ```mermaid
@@ -125,6 +135,9 @@ Fiona approves the judgement calls.
 When something is hard to follow, Alfie sends a short vertical video with captions and an ElevenLabs voice, and the
 Excel behind it. Every amount spoken in the video passes the figure gate before rendering.
 
+Videos are made on demand. Ask for one in your own words and Alfie picks the right one: any month's statement, the tax
+bill, the year so far, or the Budget change.
+
 | Explainer | What it shows |
 | --- | --- |
 | **Where your October money went** | Rent £6,300.00, less fees £943.20, set-up £360.00 and repairs £3,603.00, plus the £2,480.77 deposit that is not hers to keep, equals the £3,874.57 that reached the bank |
@@ -195,7 +208,7 @@ proved and a PDF breakdown attached. Sessions, guardrails and how we checked the
 | **Voice notes** (ElevenLabs Scribe) | Transcribed and handled like typed messages; 92-96% word match on the pack's five voice notes |
 | **WhatsApp** (Twilio) | Messages in, guided demo menu, uploads |
 | **Telegram** | Chat with approve and decline buttons |
-| **Web** | Connect page and dashboard at `/app`: timeline, decisions, documents, proofs |
+| **Web** | Sign-up and a private chat page at `/app` with inline video, documents and approval cards; operator dashboard with timeline, decisions and proofs |
 
 ## Run it
 
@@ -206,7 +219,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 scripts/fetch_pack.sh                   # Keane & Keith pack into data/pack
 cp .env.example .env                    # blank keys run in dry-run: every message goes to the outbox table
 scripts/run_local.sh                    # seeds Fiona and Helen, serves http://localhost:8000/app
-.venv/bin/python -m pytest -q           # 159 tests
+.venv/bin/python -m pytest -q           # 169 tests
 .venv/bin/python scripts/walkthrough.py # 18 live scenario checks against the running server
 ```
 
@@ -229,9 +242,13 @@ Lean 4.36 comes through elan (`lean/lean-toolchain`). Keys, webhooks and the ver
 
 ## Team
 
-- **Divyesh** ([B-Divyesh](https://github.com/B-Divyesh)): product direction and demo design, the provider accounts and
-  integrations, and live end-to-end testing on real phones and inboxes.
-- **Lewis** ([SimpsonLWH](https://github.com/SimpsonLWH)): the handbook and data-pack research in `docs/hackathon`, the
-  idea shortlist checked against the released pack, connector accounts, and the Twilio voice-call branch.
+- **Divyesh** ([B-Divyesh](https://github.com/B-Divyesh)): the product and everything outside the two messaging connections.
+  That covers the idea and demo design; the engine for Advise, Close, Chase and filing; the Lean proofs, the eight-stage
+  pipeline and the figure gate; the Devin agent and its tool API; ElevenLabs voice, voice-note transcription and the
+  animated explainer videos; email, documents and shared storage; the website, sign-up, chat page and dashboard; the
+  launch video; and end-to-end testing on real phones and inboxes.
+- **Lewis** ([SimpsonLWH](https://github.com/SimpsonLWH)): the Linq (iMessage) and Twilio connections for the app, including
+  the accounts, lines and webhooks and the Twilio voice-call work, plus the handbook and data-pack research in
+  `docs/hackathon` and the idea shortlist checked against the released pack.
 
 Showcase: yes
