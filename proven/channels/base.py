@@ -108,7 +108,7 @@ def configured(channel: str) -> bool:
     if channel == "elevenlabs_call":
         return bool(s.elevenlabs_api_key and s.elevenlabs_agent_id and s.elevenlabs_phone_number_id)
     if channel == "twilio_call":
-        return bool(s.twilio_account_sid and s.twilio_auth_token and s.twilio_voice_from)
+        return bool(s.twilio_account_sid and s.twilio_auth_token and (s.twilio_voice_from or s.twilio_whatsapp_from))
     if channel == "elevenlabs_twilio":  # ElevenLabs agent on a plain Twilio call (no number import needed)
         return bool(s.elevenlabs_api_key and s.elevenlabs_agent_id and s.twilio_account_sid and s.twilio_auth_token
                     and (s.twilio_voice_from or s.twilio_whatsapp_from))
@@ -196,7 +196,7 @@ async def place_call(brief: CallBrief) -> SendResult:
         if configured("elevenlabs_call"):
             provider_id, extra = await voice.call_elevenlabs(brief)
             payload["provider"] = {"via": "elevenlabs", **extra}
-        elif configured("elevenlabs_twilio"):
+        elif configured("elevenlabs_twilio") and os.environ.get("VOICE_MODE", "gather") == "stream":
             provider_id, extra = await voice.call_elevenlabs_twilio(brief)
             payload["provider"] = {"via": "elevenlabs+twilio", **extra}
         else:

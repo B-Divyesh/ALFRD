@@ -199,8 +199,13 @@ def test_twilio_voice_fallback(env):
     res = run(channels.place_call(brief))
     assert res.ok and res.provider_id == "CA9"
     form = urllib.parse.parse_qs(rec.requests[0].content.decode())
-    twiml = form["Twiml"][0]
-    assert "<Gather" in twiml and "voice-gather?event_id=evt_2" in twiml and "Details &amp; more" in twiml
+    assert "Twiml" not in form and "Method" not in form  # trial accounts reject both
+    token = form["Url"][0].rsplit("/", 1)[-1]
+    from proven.core import store
+
+    twiml = store.one("SELECT twiml FROM twiml_docs WHERE token=?", (token,))["twiml"]
+    assert "<Gather" in twiml and 'input="speech dtmf"' in twiml and "voice-gather?event_id=evt_2" in twiml
+    assert "Details &amp; more" in twiml  # no ElevenLabs key in tests -> spoken with <Say>
 
 
 def test_call_failure_returned(env):

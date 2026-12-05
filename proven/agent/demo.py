@@ -140,9 +140,9 @@ async def run_option(n: int, user: dict[str, Any], msg: InboundMessage) -> str:
                                "I'll file it, read it, and check it against your books.")
     from proven.agent import intake
 
-    await intake.ask_for(user, "SharePoint or Drive folder link",
+    await intake.ask_for(user, "SharePoint or Drive folder link", channel=msg.channel, to=msg.sender, prompt=(
                          "Can you paste the SharePoint or Google Drive link to the folder where you keep statements? "
-                         "I'll save it and pull new documents from there.")
+                         "I'll save it and pull new documents from there."))
     return "Asked for the folder link."
 
 
@@ -253,6 +253,12 @@ async def _issues(user: dict[str, Any], msg: InboundMessage) -> str:
     open_ = store.rows(f"SELECT t.id, e.title, e.exposure_p FROM tasks t JOIN events e ON e.id=t.event_id WHERE t.status='awaiting_confirmation' "
                        f"AND t.user_id IN ({q}) ORDER BY e.exposure_p DESC", tuple(shared))
     if not open_:
+        handled = store.rows(f"SELECT e.title, e.status FROM events e WHERE e.user_id IN ({q}) AND e.kind='anomaly' "
+                             f"AND e.status IN ('confirmed','declined','done') ORDER BY e.exposure_p DESC LIMIT 4", tuple(shared))
+        if handled:
+            words = {"confirmed": "approved", "declined": "declined - still on Fiona's list", "done": "handled automatically"}
+            return await _say(msg, "Nothing is waiting on you. Already dealt with:\n" + "\n".join(
+                f"- {h['title']} ({words.get(h['status'], h['status'])})" for h in handled) + "\n\n" + NEXT[5])
         return await _say(msg, "Your books look clean - nothing needs you right now. " + NEXT[5])
     lines = [f"- {o['title']}" + (f" (up to {fmt_p(o['exposure_p'])} at risk)" if o["exposure_p"] else "")
              + f" - reply YES {dispatch.short_code(o['id'])} or NO {dispatch.short_code(o['id'])}" for o in open_]

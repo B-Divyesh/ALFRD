@@ -148,6 +148,8 @@ def _check_twilio(request: Request, params: dict[str, str]) -> None:
     if not config.settings.twilio_auth_token:
         return
     if not whatsapp.validate_signature(_public_url(request), params, request.headers.get("x-twilio-signature", "")):
+        log.warning("twilio signature mismatch url=%s params=%s header=%s", _public_url(request), sorted(params),
+                    bool(request.headers.get("x-twilio-signature")))
         raise HTTPException(status_code=403, detail="bad twilio signature")
 
 
@@ -316,11 +318,23 @@ async def voice_request_info(request: Request):
 
 
 @router.post("/webhooks/twilio/voice-gather")
-async def twilio_voice_gather(request: Request, event_id: str = Query(default="")):
+async def twilio_voice_gather(request: Request, event_id: str = Query(default=""), k: str = Query(default=""),
+                              noinput: str = Query(default="")):
     params = await _form_dict(request)
-    _check_twilio(request, params)
+    import hmac as _hmac
+
+    if not (k and event_id and _hmac.compare_digest(k, voice.gather_key(event_id))):  # the call's own key, else Twilio's signature
+        _check_twilio(request, params)
     speech = params.get("SpeechResult", "")
-    decision = voice.decision_from_speech(speech)
+    digit = params.get("Digits", "")
+    decision = {"1": "approve", "2": "decline"}.get(digit) or voice.decision_from_speech(speech)
+    speech = speech or (f"pressed {digit}" if digit else "")
+    if noinput:  # the person never answered the question: leave it open and send the YES/NO follow-up
+        if event_id:
+            await _run(request, dispatch.handle_call_result(event_id, "no answer to the question on the call", {}))
+        bye = "I didn't catch an answer, so I've left it open and sent you the details by message. Goodbye."
+        return Response(content=f'<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="Polly.Amy-Neural" language="en-GB">{bye}</Say></Response>',
+                        media_type="application/xml")
     if event_id:
         await _run(request, dispatch.handle_call_result(event_id, f"user: {speech}", {"decision": decision, "note": speech}))
     reply = {

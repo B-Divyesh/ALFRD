@@ -172,16 +172,62 @@ async def call_elevenlabs_twilio(brief: CallBrief) -> tuple[str, dict[str, Any]]
     return data.get("sid", ""), {"sid": data.get("sid"), "status": data.get("status"), "from": frm}
 
 
-async def call_twilio(brief: CallBrief) -> tuple[str, dict[str, Any]]:
+def _play_or_say(text: str) -> str:
+    """ElevenLabs voice as <Play> (cached mp3 behind a public share link); Twilio's own voice if that fails."""
+    try:
+        from proven.media import tts
+        from proven.storage import files
+
+        mp3 = tts.synthesize(text)
+        row = files.save_file("voice", mp3.name, mp3.read_bytes(), folder="calls")
+        return f"<Play>{escape(files.share_url(row['id']))}</Play>"
+    except Exception:
+        return f'<Say voice="Polly.Amy-Neural" language="en-GB">{escape(text)}</Say>'
+
+
+def gather_key(event_id: str) -> str:
+    """Unguessable key for one call's answer URL (HMAC of the event id with our API token)."""
+    import hashlib
+    import hmac
+
+    return hmac.new(config.settings.api_token.encode(), f"gather:{event_id}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def gather_twiml_voiced(brief: CallBrief) -> str:
+    """Trial-friendly call: ElevenLabs audio, then one yes/no answered by speech or keypad."""
     s = config.settings
+    action = f"{s.public_base_url}/webhooks/twilio/voice-gather?event_id={brief.event_id}&k={gather_key(brief.event_id)}"
+    ask = "Say yes, or press 1, to go ahead. Say no, or press 2, to leave it for now."
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?><Response>'
+        + _play_or_say(call_script(brief))
+        + f'<Gather input="speech dtmf" numDigits="1" language="en-GB" speechTimeout="auto" timeout="6" action={quoteattr(action)} method="POST">'
+        + _play_or_say(ask)
+        + "</Gather>"
+        + f'<Redirect method="POST">{escape(action + "&noinput=1")}</Redirect>'  # no answer: still send the follow-up
+        + "</Response>"
+    )
+
+
+async def call_twilio(brief: CallBrief) -> tuple[str, dict[str, Any]]:
+    """Twilio call whose TwiML is fetched from a single-use URL on our public base
+    (trial accounts reject inline TwiML and extra parameters)."""
+    import asyncio
+
+    from proven.api import twiml_routes
+
+    s = config.settings
+    frm = voice_from()
+    twiml = await asyncio.to_thread(gather_twiml_voiced, brief)
+    token = twiml_routes.save(twiml)
     url = f"https://api.twilio.com/2010-04-01/Accounts/{s.twilio_account_sid}/Calls.json"
-    form = {"To": brief.to_number, "From": s.twilio_voice_from, "Twiml": gather_twiml(brief)}
+    form = {"To": brief.to_number, "From": frm, "Url": f"{s.public_base_url}/webhooks/twilio/twiml/{token}"}
     async with http_client(30) as client:
         r = await client.post(url, data=form, auth=httpx.BasicAuth(s.twilio_account_sid, s.twilio_auth_token))
     data = r.json() if r.content else {}
     if r.status_code >= 300:
         raise RuntimeError(f"twilio {r.status_code}: {data.get('message', r.text[:200])}")
-    return data.get("sid", ""), {"sid": data.get("sid"), "status": data.get("status")}
+    return data.get("sid", ""), {"sid": data.get("sid"), "status": data.get("status"), "from": frm}
 
 
 def decision_from_speech(speech: str) -> str:

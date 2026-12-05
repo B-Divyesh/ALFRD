@@ -398,16 +398,44 @@ async def handle_task_result(task_id: str, text: str, links: list[Link] | None =
 
 
 async def handle_call_result(event_id: str, transcript: str, collected: dict[str, Any]) -> None:
-    """Called by the ElevenLabs post-call webhook. `collected` may hold
-    {"decision": "approve"|"decline"|"callback", "confirmed_amount_p": int, "note": str}."""
+    """Called when a call ends or the voice agent records a decision (ElevenLabs tool or post-call
+    webhook; both may fire). `collected` may hold {"decision": "approve"|"decline"|"callback",
+    "confirmed_amount_p": int, "note": str}. Runs the decision once, then sends the person ONE
+    wrap-up message: what they decided, what was done, and the link to the details and evidence."""
+    from proven.channels import base as channels
+    from proven.engine.pdftext import fmt_p
+
     event = store.one("SELECT * FROM events WHERE id=?", (event_id,))
     store.audit("voice", "call_result", {"event": event_id, "collected": collected, "transcript": transcript[:2000]})
     if not event:
         return
-    task = store.one("SELECT * FROM tasks WHERE event_id=? AND status='awaiting_confirmation'", (event_id,))
     decision = str(collected.get("decision", "")).lower()
-    if task and decision in ("approve", "decline"):
-        await handle_confirmation(task["id"], decision == "approve", via="voice")
+    task = store.one("SELECT * FROM tasks WHERE event_id=? ORDER BY created DESC LIMIT 1", (event_id,))
+    outcome = ""
+    if task and task["status"] == "awaiting_confirmation" and decision in ("approve", "decline"):
+        outcome = await handle_confirmation(task["id"], decision == "approve", via="voice")
+    wrapped = store.one("SELECT id FROM audit WHERE action='call_wrapup' AND detail=?", (event_id,))
+    if wrapped and not outcome:
+        return  # the second notification for the same call: nothing new to say
+    user = get_user(event["user_id"])
+    if not user:
+        return
+    lines = [f"Thanks for taking the call about: {event['title']}"]
+    if outcome:
+        lines.append(("You said yes. " if decision == "approve" else "You said no. ") + outcome)
+    elif task and task["status"] == "awaiting_confirmation":
+        code = short_code(task["id"])
+        lines.append(("No problem - it stays open. " if decision == "callback" else "I didn't catch a decision on the call. ")
+                     + f"Reply YES {code} or NO {code} here whenever you're ready.")
+    amount = collected.get("confirmed_amount_p")
+    if isinstance(amount, int) and amount and event["exposure_p"] and amount != event["exposure_p"]:
+        lines.append(f"You gave the amount as {fmt_p(amount)}; I'll have that checked against the records before anything is booked.")
+    if collected.get("note"):
+        lines.append(f"Noted: {str(collected['note'])[:300]}")
+    ch, addr = address_for(user)
+    await channels.send(ch, addr, persona_prefix(user, ch, addr) + "\n".join(lines),
+                        links=[Link("Details and evidence", event_link(event_id))], event_id=event_id)
+    store.audit("voice", "call_wrapup", event_id)
 
 
 def _is_audio_media(msg: InboundMessage, i: int, media: str) -> bool:

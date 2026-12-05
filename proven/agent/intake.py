@@ -196,7 +196,10 @@ async def handle_credentials(user: dict[str, Any], sender: str, text: str) -> st
 # ----------------------------------------------------------------------------- info requests
 
 
-async def ask_for(user: dict[str, Any], field: str, prompt: str = "", event_id: str = "") -> str:
+async def ask_for(user: dict[str, Any], field: str, prompt: str = "", event_id: str = "",
+                  channel: str = "", to: str = "") -> str:
+    """Ask for one piece of information. Replies on the channel the person is using (channel/to)
+    when given, else on their preferred channel."""
     ensure_tables()
     from proven.channels import base as channels
     from proven.core import dispatch
@@ -206,7 +209,7 @@ async def ask_for(user: dict[str, Any], field: str, prompt: str = "", event_id: 
         conn.execute("INSERT INTO info_requests (id, created, user_id, org_id, field, prompt, event_id) VALUES (?,?,?,?,?,?,?)",
                      (rid, store.now(), user["id"], user["org_id"], field, prompt, event_id))
     text = prompt or f"Can you send me {field}? Just paste it here."
-    ch, addr = dispatch.address_for(user, "whatsapp" if user.get("whatsapp") else None)
+    ch, addr = (channel, to) if channel and to and channel != "web" else dispatch.address_for(user, "whatsapp" if user.get("whatsapp") else None)
     await channels.send(ch, addr, text)
     store.audit("agent", "info_requested", {"request": rid, "user": user["id"], "field": field})
     return rid

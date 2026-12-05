@@ -147,6 +147,18 @@ opens `elevenlabs.io/app/talk-to?agent_id=…`:
 
 With a Twilio number, the same agent places real outbound calls (`proven/channels/voice.py`).
 
+## Voice in and out, and what works on a Twilio trial
+
+- **Voice notes in:** ElevenLabs Scribe (`proven/media/stt.py`) transcribes inbound voice notes, which are then handled
+  like typed messages. On the pack's five real voice notes it matches the supplied transcripts 92-96% word for word.
+- **Calls out:** on a Twilio trial the call plays the ElevenLabs voice (the verified facts and the one question) and takes
+  the answer by speech or keypad (1 = yes, 2 = no). Twilio fetches the call script from a single-use URL.
+- **After every call** the person gets one wrap-up message: what they decided, what was done, and the evidence link. If
+  they never answered, it stays open with a `YES code` / `NO code` reply (`dispatch.handle_call_result`).
+- **Live status on 5 Dec:** calls to a verified number work. Twilio's trial only allows template WhatsApp messages, so
+  WhatsApp is inbound-only there; the Linq iMessage line can reply only after the person texts it first. Every outbound
+  message is still generated, logged and visible in the dashboard.
+
 ## Run it
 
 ```bash
@@ -157,7 +169,7 @@ scripts/fetch_pack.sh                       # Keane & Keith pack -> data/pack (n
 cp .env.example .env                        # blank keys = dry-run: everything goes to the outbox table
 scripts/run_local.sh                        # seeds Fiona + Helen, serves http://localhost:8000/app
 .venv/bin/python scripts/walkthrough.py     # 18 live scenario checks against the running server
-.venv/bin/python -m pytest -q               # 121 tests
+.venv/bin/python -m pytest -q               # 147 tests
 ```
 
 Lean: Lean 4.36 via elan (`lean/lean-toolchain`). The bridge runs `lake build` on first use.
