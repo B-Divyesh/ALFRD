@@ -188,7 +188,9 @@ async def publish(event: Event, user_ids: list[str] | None = None) -> list[dict[
                 event_id=event_id,
             )
             entry["call"] = (await channels.place_call(brief)).__dict__
-        ch, addr = address_for(user)
+        # Confirmations go out over iMessage (Linq) when the person has an iMessage address:
+        # it is the channel a phone can answer with YES <code>, and WhatsApp stays inbound-only.
+        ch, addr = address_for(user, "imessage" if task_id else None)
         entry["message"] = (await channels.send(ch, addr, text, links=links, buttons=buttons, event_id=event_id)).__dict__
         _set_event_status(event_id, "notified")
         results.append(entry)
