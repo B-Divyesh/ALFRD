@@ -36,7 +36,7 @@ def bare(addr: str) -> str:
 
 
 def normalise_phone(number: str) -> str:
-    """'+44 07467 315772', '07467315772' and '00447467315772' are all +447467315772. Non-numbers pass through."""
+    """'+44 07700 900772', '07700900772' and '00447700900772' are all +447700900772. Non-numbers pass through."""
     raw = (number or "").strip()
     if not raw or "@" in raw or not re.fullmatch(r"[+\d\s().-]+", raw):
         return raw

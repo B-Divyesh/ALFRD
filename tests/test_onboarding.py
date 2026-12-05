@@ -134,4 +134,4 @@ def test_demo_call_rings_the_demo_line_and_follow_ups_reach_it(fresh, monkeypatc
     to_phone = [b for ch, to, b in _out() if ch == "imessage" and to == "+447700900999"]
     assert any("Protecting Marcus's deposit" in b and "Hi Helen" in b for b in to_phone), "the phone that answered gets the message and document"
     assert any("Thanks for taking the call" in b and "You said yes" in b for b in to_phone), "and the wrap-up"
-    assert onboarding.normalise_phone("+4407467315772") == "+447467315772"
+    assert onboarding.normalise_phone("+4407700900772") == "+447700900772"
